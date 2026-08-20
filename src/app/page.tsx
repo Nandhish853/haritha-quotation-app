@@ -1,100 +1,234 @@
-import Image from "next/image";
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Navigation from '@/components/Navigation';
+import CustomerForm from '@/components/CustomerForm';
+import ProductSearchBox from '@/components/ProductSearchBox';
+import QuotationTable from '@/components/QuotationTable';
+import QuotationSummary from '@/components/QuotationSummary';
+import ManualProductModal from '@/components/ManualProductModal';
+import PdfPreviewModal from '@/components/PdfPreviewModal';
+import { CustomerDetails, DealershipSettings, Quotation, QuotationItem } from '@/lib/types';
+import { CheckCircle2, AlertCircle, Download, FileText } from 'lucide-react';
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+  const [customer, setCustomer] = useState<CustomerDetails>({
+    name: '',
+    phone: '',
+    email: '',
+    address: '',
+    date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+  });
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+  const [items, setItems] = useState<QuotationItem[]>([]);
+  const [settings, setSettings] = useState<DealershipSettings | null>(null);
+  const [quotationNumber, setQuotationNumber] = useState<string>('HE-2026-0001');
+
+  // Modals & UI States
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualInitialModel, setManualInitialModel] = useState('');
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedQuotation, setLastSavedQuotation] = useState<Quotation | null>(null);
+  const [alertMsg, setAlertMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Fetch dealership settings on load
+  useEffect(() => {
+    fetchSettings();
+  }, []);
+
+  const fetchSettings = async () => {
+    try {
+      const res = await fetch('/api/settings');
+      const data = await res.json();
+      if (data.settings) {
+        setSettings(data.settings);
+        const prefix = data.settings.quotationPrefix || 'HE-2026-';
+        const seq = String(data.settings.nextSequence || 1).padStart(4, '0');
+        setQuotationNumber(`${prefix}${seq}`);
+      }
+    } catch (e) {
+      console.error('Failed to load settings:', e);
+    }
+  };
+
+  const handleAddProduct = (item: QuotationItem) => {
+    setItems((prev) => [...prev, { ...item, slNo: prev.length + 1 }]);
+    setAlertMsg({ type: 'success', text: `Added ${item.brand} ${item.model} to quotation.` });
+    setTimeout(() => setAlertMsg(null), 4000);
+  };
+
+  const handleUpdateItem = (index: number, updated: QuotationItem) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      copy[index] = updated;
+      return copy;
+    });
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setItems((prev) => {
+      const filtered = prev.filter((_, i) => i !== index);
+      return filtered.map((it, idx) => ({ ...it, slNo: idx + 1 }));
+    });
+  };
+
+  const handleClearAll = () => {
+    if (confirm('Are you sure you want to clear all items in this quotation?')) {
+      setItems([]);
+      setLastSavedQuotation(null);
+    }
+  };
+
+  const handleOpenManualModal = (model?: string) => {
+    setManualInitialModel(model || '');
+    setIsManualModalOpen(true);
+  };
+
+  const handleGenerateQuotation = async () => {
+    if (!customer.name.trim()) {
+      alert('Please enter the Customer Name.');
+      return;
+    }
+    if (items.length === 0) {
+      alert('Please add at least one appliance to the quotation.');
+      return;
+    }
+
+    setIsSaving(true);
+    setAlertMsg(null);
+
+    try {
+      const res = await fetch('/api/quotations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer,
+          items,
+          notes: settings?.defaultNotes,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success && data.quotation) {
+        setLastSavedQuotation(data.quotation);
+        setAlertMsg({
+          type: 'success',
+          text: `Quotation ${data.quotation.quotationNumber} generated and saved successfully!`,
+        });
+
+        // Trigger automatic PDF download
+        window.open(`/api/quotations/${data.quotation.id}/pdf`, '_blank');
+
+        // Refresh sequence
+        fetchSettings();
+      } else {
+        alert(data.error || 'Failed to save quotation.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Error generating quotation.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (lastSavedQuotation) {
+      window.open(`/api/quotations/${lastSavedQuotation.id}/pdf`, '_blank');
+    } else {
+      handleGenerateQuotation();
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
+      <Navigation />
+
+      <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        {/* Success / Info Banner */}
+        {alertMsg && (
+          <div
+            className={`p-3.5 rounded-lg border text-xs sm:text-sm font-medium flex items-center justify-between shadow-sm transition-all ${
+              alertMsg.type === 'success'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                : 'bg-red-50 border-red-300 text-red-900'
+            }`}
           >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              <span>{alertMsg.text}</span>
+            </div>
+            {lastSavedQuotation && (
+              <a
+                href={`/api/quotations/${lastSavedQuotation.id}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold flex items-center space-x-1 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PDF</span>
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* 1. Customer Information Card */}
+        <CustomerForm
+          customer={customer}
+          onChange={setCustomer}
+          quotationNumber={quotationNumber}
+        />
+
+        {/* 2. Universal Product Search Card */}
+        <ProductSearchBox
+          onAddProduct={handleAddProduct}
+          onOpenManualModal={handleOpenManualModal}
+          defaultDiscount={settings?.defaultDiscount || 25}
+        />
+
+        {/* 3. Added Products Table */}
+        <QuotationTable
+          items={items}
+          onUpdateItem={handleUpdateItem}
+          onRemoveItem={handleRemoveItem}
+        />
+
+        {/* 4. Grand Total Summary & PDF Actions */}
+        <QuotationSummary
+          items={items}
+          onPreview={() => setIsPreviewOpen(true)}
+          onGenerate={handleGenerateQuotation}
+          onClear={handleClearAll}
+          isSaving={isSaving}
+        />
       </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
+
+      {/* Manual Entry Fallback Modal */}
+      <ManualProductModal
+        isOpen={isManualModalOpen}
+        onClose={() => setIsManualModalOpen(false)}
+        onAddManualProduct={handleAddProduct}
+        initialModel={manualInitialModel}
+        defaultDiscount={settings?.defaultDiscount || 25}
+      />
+
+      {/* PDF Realistic Preview Modal */}
+      {settings && (
+        <PdfPreviewModal
+          isOpen={isPreviewOpen}
+          onClose={() => setIsPreviewOpen(false)}
+          onDownloadPdf={handleDownloadPdf}
+          customer={customer}
+          items={items}
+          settings={settings}
+          quotationNumber={lastSavedQuotation?.quotationNumber || quotationNumber}
+        />
+      )}
+
+      {/* Simple Footer */}
+      <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+        <p className="font-medium text-slate-700">HARITHA ENTERPRISES — Smart Bosch & Siemens Home Appliance Quotation Generator</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Automated Official Product Fetching • Custom Dealership Discounts • Instant A4 PDF Quotations</p>
       </footer>
     </div>
   );
