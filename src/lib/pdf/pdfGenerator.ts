@@ -5,6 +5,7 @@ import autoTable from 'jspdf-autotable';
 import sharp from 'sharp';
 import { Quotation } from '../types';
 import { formatINR, numberToWordsINR } from '../utils/currency';
+import { NOTO_SANS_REGULAR_B64, NOTO_SANS_BOLD_B64 } from '../fonts/notoSansBase64';
 
 function findChromePath(): string | null {
   const paths = [
@@ -569,7 +570,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
 
 /**
  * Generates high-fidelity vector A4 PDF using Headless Chrome / Puppeteer,
- * with graceful fallback to jsPDF if browser is unavailable.
+ * with graceful fallback to jsPDF with embedded Unicode fonts if browser is unavailable.
  */
 export async function generateQuotationPdf(quotation: Quotation): Promise<Buffer> {
   const chromePath = findChromePath();
@@ -614,13 +615,13 @@ export async function generateQuotationPdf(quotation: Quotation): Promise<Buffer
     }
   }
 
-  // Fallback jsPDF implementation
+  // Fallback jsPDF implementation with embedded Unicode fonts
   return generateJsPdfFallback(quotation);
 }
 
 /**
  * Pure JavaScript jsPDF Vector Engine for Serverless Deployments.
- * Precision-aligned to 194mm printable width on A4 with balanced spacing.
+ * Precision-aligned to 194mm printable width on A4 with embedded Unicode NotoSans font.
  */
 async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const doc = new jsPDF({
@@ -628,6 +629,17 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     unit: 'mm',
     format: 'a4',
   });
+
+  // Embed NotoSans TrueType font for native Unicode and Rupee (₹) symbol support
+  try {
+    doc.addFileToVFS('NotoSans-Regular.ttf', NOTO_SANS_REGULAR_B64);
+    doc.addFileToVFS('NotoSans-Bold.ttf', NOTO_SANS_BOLD_B64);
+    doc.addFont('NotoSans-Regular.ttf', 'NotoSans', 'normal');
+    doc.addFont('NotoSans-Bold.ttf', 'NotoSans', 'bold');
+    doc.setFont('NotoSans', 'normal');
+  } catch (e) {
+    console.warn('Failed to embed NotoSans font, using default:', e);
+  }
 
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
   const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
@@ -643,12 +655,12 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.rect(margin, margin + 14.2, contentWidth, 0.8, 'F');
 
   doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(15);
   doc.text(quotation.companyInfo.companyName || 'HARITHA ENTERPRISES', margin + 4, margin + 7.5);
 
   doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setTextColor(203, 213, 225);
   doc.text(storeName, margin + 4, margin + 12);
 
@@ -656,7 +668,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.setFillColor(225, 29, 72);
   doc.roundedRect(pageWidth - margin - 32, margin + 3, 28, 9, 1, 1, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(8);
   doc.text('QUOTATION', pageWidth - margin - 18, margin + 8.5, { align: 'center' });
 
@@ -668,7 +680,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
 
   doc.setTextColor(100, 116, 139);
   doc.setFontSize(7);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.text('QUOTATION TO:', margin + 3, metaY + 4);
 
   doc.setTextColor(15, 23, 42);
@@ -677,7 +689,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
 
   doc.setTextColor(71, 85, 105);
   doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('NotoSans', 'normal');
   const custLine = [quotation.customer.phone, quotation.customer.email, quotation.customer.address].filter(Boolean).join(' • ');
   if (custLine) {
     doc.text(custLine, margin + 3, metaY + 11.8);
@@ -685,27 +697,27 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
 
   const rX = pageWidth - margin - 52;
   doc.setTextColor(100, 116, 139);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7);
   doc.text('QUOTATION DETAILS:', rX, metaY + 4);
 
   doc.setTextColor(71, 85, 105);
+  doc.setFont('NotoSans', 'normal');
   doc.setFontSize(7.5);
-  doc.setFont('helvetica', 'normal');
   doc.text('Quotation No:', rX, metaY + 8);
   doc.setTextColor(225, 29, 72);
-  doc.setFont('courier', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(8.5);
-  doc.text(quotation.quotationNumber, rX + 20, metaY + 8);
+  doc.text(quotation.quotationNumber, rX + 22, metaY + 8);
 
   doc.setTextColor(71, 85, 105);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('NotoSans', 'normal');
   doc.setFontSize(7.5);
   doc.text('Date:', rX, metaY + 11.8);
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(8);
-  doc.text(quotation.date, rX + 20, metaY + 11.8);
+  doc.text(quotation.date, rX + 22, metaY + 11.8);
 
   // Preload images
   const imagesMap: { [key: number]: string } = {};
@@ -739,7 +751,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   });
 
   // Precise Column Widths summing to exactly 194mm (100% of usable width):
-  // SL (10) + BRAND (19) + CAT (19) + MODEL (23) + IMG (21) + SPEC (44) + QTY (10) + MRP (16) + BEST PRICE (16) + TOTAL (16) = 194mm
+  // SL (10) + BRAND (18) + CAT (20) + MODEL (23) + IMG (21) + SPEC (44) + QTY (10) + MRP (16) + BEST PRICE (16) + TOTAL (16) = 194mm
   autoTable(doc, {
     startY: metaY + 16,
     margin: { left: margin, right: margin, bottom: 45 },
@@ -748,18 +760,23 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     ]],
     body: tableData,
     theme: 'grid',
+    styles: {
+      font: 'NotoSans',
+    },
     headStyles: {
       fillColor: [30, 41, 59],
       textColor: [255, 255, 255],
+      font: 'NotoSans',
       fontStyle: 'bold',
-      fontSize: 7,
+      fontSize: 7.5,
       halign: 'center',
       valign: 'middle',
       cellPadding: 2,
     },
     bodyStyles: {
-      fontSize: 7,
+      fontSize: 7.5,
       textColor: [15, 23, 42],
+      font: 'NotoSans',
       valign: 'middle',
       cellPadding: 2,
       lineColor: [226, 232, 240],
@@ -767,8 +784,8 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     },
     columnStyles: {
       0: { halign: 'center', cellWidth: 10 },
-      1: { halign: 'center', fontStyle: 'bold', cellWidth: 19 },
-      2: { halign: 'center', cellWidth: 19 },
+      1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
+      2: { halign: 'center', cellWidth: 20 },
       3: { halign: 'center', fontStyle: 'bold', cellWidth: 23 },
       4: { halign: 'center', cellWidth: 21, minCellHeight: 18 },
       5: { halign: 'left', cellWidth: 44 },
@@ -803,24 +820,28 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(margin, finalY, contentWidth, 9, 1, 1, 'FD');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
   doc.text(`Total Units: ${quotation.totalQty}`, margin + 4, finalY + 5.5);
   doc.text(`Total MRP: ${formatINR(quotation.totalMrp)}`, margin + 40, finalY + 5.5);
 
-  const gtWidth = 56;
+  const gtWidth = 62;
   doc.setFillColor(15, 23, 42);
   doc.roundedRect(pageWidth - margin - gtWidth, finalY + 1, gtWidth, 7, 1, 1, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(8.5);
+  doc.setFont('NotoSans', 'bold');
+  doc.setFontSize(8);
   doc.text(`GRAND TOTAL: ${formatINR(quotation.grandTotal)}`, pageWidth - margin - gtWidth / 2, finalY + 5.5, { align: 'center' });
 
   // Amount in words
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
-  doc.setFont('helvetica', 'italic');
-  doc.text(`Amount in Words: ${numberToWordsINR(quotation.grandTotal)}`, margin + 2, finalY + 12);
+  doc.setFont('NotoSans', 'bold');
+  doc.text('Amount in Words:', margin + 2, finalY + 12);
+  doc.setFont('NotoSans', 'normal');
+  doc.setTextColor(15, 23, 42);
+  doc.text(numberToWordsINR(quotation.grandTotal), margin + 27, finalY + 12);
 
   finalY += 14.5;
 
@@ -829,12 +850,12 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.setDrawColor(226, 232, 240);
   doc.roundedRect(margin, finalY, contentWidth, 43, 1, 1, 'FD');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(15, 23, 42);
   doc.text('NOTE:', margin + 3, finalY + 3.5);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('NotoSans', 'normal');
   doc.setFontSize(5.8);
   doc.setTextColor(51, 65, 85);
   doc.text('1. Goods once sold will not be taken back or exchanged.', margin + 3, finalY + 6.5);
@@ -862,11 +883,11 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.text('9. Quotation valid for 7days only', margin + 3, n2Y + 13);
 
   // Signatory
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7);
   doc.setTextColor(15, 23, 42);
   doc.text(`For ${quotation.companyInfo.companyName || 'HARITHA ENTERPRISES'}`, pageWidth - margin - 5, n2Y + 7.5, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('NotoSans', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
   doc.text('Authorized Signatory', pageWidth - margin - 5, n2Y + 12, { align: 'right' });
@@ -875,7 +896,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const totalPages = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont('NotoSans', 'normal');
     doc.setFontSize(6);
     doc.setTextColor(148, 163, 184);
     doc.text(`Haritha Enterprises — Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 3, { align: 'center' });

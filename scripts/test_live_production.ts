@@ -88,8 +88,52 @@ async function testLiveProduction() {
   }
   console.log('All 3 Stores Quotations & PDF Generation: PASSED ✓\n');
 
-  // 5. Test Quotation History API
-  console.log('--- 5. Testing Quotation History API ---');
+  // 5. Test User Specific Case: murthy / Whitefield / BEL554MH2I
+  console.log('--- 5. Testing Required Case (murthy / Whitefield / BEL554MH2I) on Production ---');
+  const murthyPayload = {
+    store: 'Whitefield',
+    customer: {
+      name: 'murthy',
+      phone: '+91 98480 12345',
+      email: 'murthy@example.com',
+      address: 'Whitefield, Bangalore',
+      date: '23/08/2026',
+      store: 'Whitefield',
+    },
+    items: [
+      {
+        brand: 'BOSCH',
+        category: 'MICROWAVE',
+        model: 'BEL554MH2I',
+        productName: 'Series 6 Built-in Microwave Oven with grill 25 l Stainless steel',
+        imageUrl: 'https://media3.bsh-group.com/Product_Shots/15982845_BEL554MH2I_STP_def.webp',
+        specifications: ['Built-in Microwave with Grill', '25 Litres Capacity'],
+        qty: 1,
+        mrp: 179990,
+        discountType: 'PERCENTAGE',
+        discountValue: 11.11,
+        bestPrice: 159992,
+        totalPrice: 159992,
+      },
+    ],
+  };
+
+  const murthyRes = await fetch(`${prodBase}/api/quotations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(murthyPayload),
+  });
+  const murthyData = await murthyRes.json();
+  console.log(`-> Created murthy Quotation: ${murthyRes.status} | No: ${murthyData.quotation?.quotationNumber} | Grand Total: ₹${murthyData.quotation?.grandTotal}`);
+
+  const murthyPdfRes = await fetch(`${prodBase}/api/quotations/${murthyData.quotation.id}/pdf`);
+  const murthyPdfBuffer = await murthyPdfRes.arrayBuffer();
+  console.log(`-> Downloaded murthy PDF: ${murthyPdfRes.status} | Content-Type: ${murthyPdfRes.headers.get('content-type')} | Bytes: ${murthyPdfBuffer.byteLength}`);
+  if (murthyPdfRes.status !== 200 || murthyPdfBuffer.byteLength < 1000) throw new Error('Live murthy PDF download failed');
+  console.log('murthy Live Quotation & PDF: PASSED ✓\n');
+
+  // 6. Test Quotation History API
+  console.log('--- 6. Testing Quotation History API ---');
   const historyRes = await fetch(`${prodBase}/api/quotations`);
   const historyData = await historyRes.json();
   console.log(`History count: ${historyData.quotations?.length} quotations retrieved`);
