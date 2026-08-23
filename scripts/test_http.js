@@ -24,12 +24,14 @@ async function testHttpEndpoints() {
 
   // 5. Test Quotation Creation
   const quotePayload = {
+    store: 'Whitefield',
     customer: {
       name: 'Kiran Kumar',
       phone: '+91 99887 76655',
       email: 'kiran@example.com',
       address: 'MG Road, Vijayawada',
-      date: '18/08/2026'
+      date: '18/08/2026',
+      store: 'Whitefield'
     },
     items: [
       {

@@ -20,7 +20,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { customer, items, notes: customNotes } = body;
+    const { customer, items, store: rawStore, notes: customNotes } = body;
+
+    const store = (rawStore || customer?.store || '').trim();
+    if (!store) {
+      return NextResponse.json({ error: 'Please select a store before generating the quotation.' }, { status: 400 });
+    }
 
     if (!customer || !customer.name || !customer.name.trim()) {
       return NextResponse.json({ error: 'Customer Name is required' }, { status: 400 });
@@ -81,12 +86,14 @@ export async function POST(req: NextRequest) {
       id: quotationId,
       quotationNumber,
       date: customer.date || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      store,
       customer: {
         name: customer.name.trim(),
         phone: customer.phone ? customer.phone.trim() : '',
         email: customer.email ? customer.email.trim() : '',
         address: customer.address ? customer.address.trim() : '',
         date: customer.date || new Date().toLocaleDateString('en-GB'),
+        store,
       },
       items: processedItems,
       totalQty: totals.totalQty,

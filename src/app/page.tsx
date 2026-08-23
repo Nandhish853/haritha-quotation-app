@@ -9,7 +9,7 @@ import QuotationSummary from '@/components/QuotationSummary';
 import ManualProductModal from '@/components/ManualProductModal';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import { CustomerDetails, DealershipSettings, Quotation, QuotationItem } from '@/lib/types';
-import { CheckCircle2, AlertCircle, Download, FileText } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Download } from 'lucide-react';
 
 export default function Home() {
   const [customer, setCustomer] = useState<CustomerDetails>({
@@ -18,6 +18,7 @@ export default function Home() {
     email: '',
     address: '',
     date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+    store: '', // Required store selection
   });
 
   const [items, setItems] = useState<QuotationItem[]>([]);
@@ -86,7 +87,11 @@ export default function Home() {
   };
 
   const handleGenerateQuotation = async () => {
-    if (!customer.name.trim()) {
+    if (!customer.store || !customer.store.trim()) {
+      alert('Please select a store before generating the quotation.');
+      return;
+    }
+    if (!customer.name || !customer.name.trim()) {
       alert('Please enter the Customer Name.');
       return;
     }
@@ -104,6 +109,7 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customer,
+          store: customer.store,
           items,
           notes: settings?.defaultNotes,
         }),
@@ -114,7 +120,7 @@ export default function Home() {
         setLastSavedQuotation(data.quotation);
         setAlertMsg({
           type: 'success',
-          text: `Quotation ${data.quotation.quotationNumber} generated and saved successfully!`,
+          text: `Quotation ${data.quotation.quotationNumber} (${data.quotation.store}) generated and saved successfully!`,
         });
 
         // Trigger automatic PDF download
@@ -130,6 +136,14 @@ export default function Home() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handlePreviewQuotation = () => {
+    if (!customer.store || !customer.store.trim()) {
+      alert('Please select a store before previewing the quotation.');
+      return;
+    }
+    setIsPreviewOpen(true);
   };
 
   const handleDownloadPdf = () => {
@@ -172,7 +186,7 @@ export default function Home() {
           </div>
         )}
 
-        {/* 1. Customer Information Card */}
+        {/* 1. Customer & Store Information Card */}
         <CustomerForm
           customer={customer}
           onChange={setCustomer}
@@ -196,7 +210,7 @@ export default function Home() {
         {/* 4. Grand Total Summary & PDF Actions */}
         <QuotationSummary
           items={items}
-          onPreview={() => setIsPreviewOpen(true)}
+          onPreview={handlePreviewQuotation}
           onGenerate={handleGenerateQuotation}
           onClear={handleClearAll}
           isSaving={isSaving}
@@ -227,8 +241,8 @@ export default function Home() {
 
       {/* Simple Footer */}
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        <p className="font-medium text-slate-700">HARITHA ENTERPRISES — Smart Bosch & Siemens Home Appliance Quotation Generator</p>
-        <p className="text-[11px] text-slate-400 mt-0.5">Automated Official Product Fetching • Custom Dealership Discounts • Instant A4 PDF Quotations</p>
+        <p className="font-medium text-slate-700">HARITHA ENTERPRISES — Smart Bosch &amp; Siemens Home Appliance Quotation Generator</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Whitefield • Battarahalli • Basavanagudi • Automated Official Fetching &amp; Quotation Generator</p>
       </footer>
     </div>
   );

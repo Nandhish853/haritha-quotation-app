@@ -16,7 +16,9 @@ const nextConfig = {
       },
     ],
   },
-  serverExternalPackages: ['better-sqlite3', 'sharp', 'puppeteer-core'],
+  experimental: {
+    serverComponentsExternalPackages: ['better-sqlite3', 'sharp', 'puppeteer-core'],
+  },
 };
 
 export default nextConfig;

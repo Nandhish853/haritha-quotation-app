@@ -149,11 +149,20 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       border-bottom: 3px solid #e11d48;
     }
     .company-title {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 900;
       letter-spacing: 0.8px;
       margin: 0;
       color: #ffffff;
+      line-height: 1.1;
+    }
+    .store-subtitle {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      margin-top: 3px;
+      color: #cbd5e1;
+      text-transform: uppercase;
     }
     .quotation-badge {
       background: #e11d48;
@@ -327,10 +336,11 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
 <body>
   <div class="container">
     <div>
-      <!-- Header Box (NO Bosch/Siemens subtitle, ONLY HARITHA ENTERPRISES) -->
+      <!-- Header Box (Company & Selected Store) -->
       <div class="header-box">
         <div>
           <h1 class="company-title">${company.companyName || 'HARITHA ENTERPRISES'}</h1>
+          <div class="store-subtitle">${quotation.store || quotation.customer.store || 'Whitefield'}</div>
         </div>
         <div>
           <div class="quotation-badge">QUOTATION</div>
@@ -512,16 +522,21 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 8;
 
-  // Header (ONLY HARITHA ENTERPRISES)
+  // Header (ONLY HARITHA ENTERPRISES & Store)
   doc.setFillColor(15, 23, 42);
-  doc.rect(margin, margin, pageWidth - margin * 2, 14, 'F');
+  doc.rect(margin, margin, pageWidth - margin * 2, 16, 'F');
   doc.setFillColor(225, 29, 72);
-  doc.rect(margin, margin + 13, pageWidth - margin * 2, 1, 'F');
+  doc.rect(margin, margin + 15, pageWidth - margin * 2, 1, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text(quotation.companyInfo.companyName || 'HARITHA ENTERPRISES', margin + 4, margin + 9);
+  doc.setFontSize(15);
+  doc.text(quotation.companyInfo.companyName || 'HARITHA ENTERPRISES', margin + 4, margin + 7.5);
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(203, 213, 225);
+  doc.text((quotation.store || quotation.customer.store || 'Whitefield').toUpperCase(), margin + 4, margin + 12);
 
   // Quotation Badge
   doc.setFillColor(225, 29, 72);

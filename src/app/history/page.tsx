@@ -160,8 +160,9 @@ export default function QuotationHistoryPage() {
                   <tr className="bg-slate-900 text-white font-semibold text-[11px] uppercase tracking-wider">
                     <th className="py-3 px-3 w-28">Quotation No</th>
                     <th className="py-3 px-3 w-24">Date</th>
+                    <th className="py-3 px-3 min-w-[140px]">Store</th>
                     <th className="py-3 px-3 min-w-[160px]">Customer</th>
-                    <th className="py-3 px-3 min-w-[220px]">Appliances</th>
+                    <th className="py-3 px-3 min-w-[200px]">Appliances</th>
                     <th className="py-3 px-3 text-right w-24">Total MRP</th>
                     <th className="py-3 px-3 text-right w-28">Grand Total</th>
                     <th className="py-3 px-3 text-center w-36">Actions</th>
@@ -178,6 +179,13 @@ export default function QuotationHistoryPage() {
                       {/* Date */}
                       <td className="py-3 px-3 text-slate-600 font-medium whitespace-nowrap">
                         {q.date}
+                      </td>
+
+                      {/* Store */}
+                      <td className="py-3 px-3">
+                        <span className="inline-block px-2.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-300 shadow-sm">
+                          {q.store || 'Whitefield'}
+                        </span>
                       </td>
 
                       {/* Customer */}

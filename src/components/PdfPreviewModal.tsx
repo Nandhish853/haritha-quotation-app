@@ -78,12 +78,15 @@ export default function PdfPreviewModal({
             style={{ fontSize: '10px' }}
           >
             <div>
-              {/* Header Box (ONLY HARITHA ENTERPRISES) */}
+              {/* Header Box (Company & Selected Store) */}
               <div className="bg-slate-900 text-white p-4 rounded-md flex items-center justify-between border-b-2 border-red-600">
                 <div>
                   <h1 className="text-xl font-extrabold tracking-wide text-white leading-tight">
                     {settings.companyName || 'HARITHA ENTERPRISES'}
                   </h1>
+                  <div className="text-xs font-bold text-slate-300 tracking-wider uppercase mt-0.5">
+                    {customer.store || 'Whitefield'}
+                  </div>
                 </div>
 
                 <div className="text-right">

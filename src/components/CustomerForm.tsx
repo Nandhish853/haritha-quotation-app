@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { User, Phone, MapPin, Mail, Calendar } from 'lucide-react';
-import { CustomerDetails } from '@/lib/types';
+import { User, Phone, MapPin, Calendar, Building2 } from 'lucide-react';
+import { CustomerDetails, HARITHA_STORES } from '@/lib/types';
 
 interface CustomerFormProps {
   customer: CustomerDetails;
@@ -25,7 +25,7 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
           <div className="w-7 h-7 rounded bg-slate-100 flex items-center justify-center text-slate-700">
             <User className="w-4 h-4" />
           </div>
-          <h2 className="font-semibold text-slate-800 text-sm sm:text-base">1. Customer Information</h2>
+          <h2 className="font-semibold text-slate-800 text-sm sm:text-base">1. Customer &amp; Store Information</h2>
         </div>
         {quotationNumber && (
           <div className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200">
@@ -34,7 +34,36 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        {/* Store Selection (Required) */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Store Location <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <Building2 className="w-3.5 h-3.5" />
+            </div>
+            <select
+              value={customer.store || ''}
+              onChange={(e) => handleChange('store', e.target.value)}
+              className={`w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm border rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 font-bold ${
+                customer.store
+                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                  : 'bg-red-50/50 border-red-300 text-red-600'
+              }`}
+              required
+            >
+              <option value="">Select Store ▼</option>
+              {HARITHA_STORES.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         {/* Customer Name (Required) */}
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -98,7 +127,7 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
             </div>
             <input
               type="text"
-              placeholder="e.g. Vijayawada"
+              placeholder="e.g. Whitefield"
               value={customer.address}
               onChange={(e) => handleChange('address', e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 text-slate-900"

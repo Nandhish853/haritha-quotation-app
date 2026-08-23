@@ -3,11 +3,22 @@ import path from 'path';
 import fs from 'fs';
 import { DealershipSettings, OfficialProduct, Quotation, QuotationItem } from '../types';
 
-const DB_DIR = path.join(process.cwd(), 'data');
-if (!fs.existsSync(DB_DIR)) {
-  fs.mkdirSync(DB_DIR, { recursive: true });
+function getDbDir(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return '/tmp';
+  }
+  const localDir = path.join(process.cwd(), 'data');
+  try {
+    if (!fs.existsSync(localDir)) {
+      fs.mkdirSync(localDir, { recursive: true });
+    }
+    return localDir;
+  } catch {
+    return '/tmp';
+  }
 }
 
+const DB_DIR = getDbDir();
 const DB_PATH = path.join(DB_DIR, 'haritha.db');
 let db: Database.Database;
 
@@ -26,7 +37,7 @@ function initSchema(database: Database.Database) {
     CREATE TABLE IF NOT EXISTS settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       company_name TEXT NOT NULL DEFAULT 'HARITHA ENTERPRISES',
-      tagline TEXT NOT NULL DEFAULT 'BOSCH | SIEMENS HOME APPLIANCES',
+      tagline TEXT NOT NULL DEFAULT '',
       address TEXT NOT NULL DEFAULT '',
       phone TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
@@ -70,10 +81,9 @@ function initSchema(database: Database.Database) {
         id, company_name, tagline, address, phone, email, gst_number,
         bank_name, account_name, account_number, ifsc_code, swift_code, branch, upi_id,
         default_notes
-      ) VALUES (1, 'HARITHA ENTERPRISES', 'BOSCH | SIEMENS HOME APPLIANCES', '', '', '', '', 'IDFC FIRST', 'HARITHA ENTERPRISES', '10240352737', 'IDFB0080153', 'IDFBINBBMUM', 'Whitefield Branch', '', ?)
+      ) VALUES (1, 'HARITHA ENTERPRISES', '', '', '', '', '', 'IDFC FIRST', 'HARITHA ENTERPRISES', '10240352737', 'IDFB0080153', 'IDFBINBBMUM', 'Whitefield Branch', '', ?)
     `).run(defaultNotesJson);
   } else {
-    // Keep updated with the required bank info & notes
     database.prepare(`
       UPDATE settings SET
         bank_name = 'IDFC FIRST',
@@ -105,12 +115,13 @@ function initSchema(database: Database.Database) {
     );
   `);
 
-  // Quotations Table
+  // Quotations Table (With Store column)
   database.exec(`
     CREATE TABLE IF NOT EXISTS quotations (
       id TEXT PRIMARY KEY,
-      quotation_number TEXT UNIQUE NOT NULL,
+      quotation_number TEXT NOT NULL UNIQUE,
       quotation_date TEXT NOT NULL,
+      store TEXT NOT NULL DEFAULT 'Whitefield',
       customer_name TEXT NOT NULL,
       customer_phone TEXT,
       customer_email TEXT,
@@ -127,6 +138,9 @@ function initSchema(database: Database.Database) {
       status TEXT NOT NULL DEFAULT 'GENERATED'
     );
   `);
+
+  // Migration for store column
+  try { database.exec("ALTER TABLE quotations ADD COLUMN store TEXT DEFAULT 'Whitefield';"); } catch(e) {}
 
   // Quotation Items Table
   database.exec(`
@@ -177,7 +191,7 @@ export function getSettings(): DealershipSettings {
 
   return {
     companyName: row.company_name,
-    tagline: row.tagline,
+    tagline: row.tagline || '',
     address: row.address || '',
     phone: row.phone || '',
     email: row.email || '',
@@ -225,7 +239,7 @@ export function updateSettings(settings: Partial<DealershipSettings>): Dealershi
     WHERE id = 1
   `).run(
     merged.companyName,
-    merged.tagline,
+    merged.tagline || '',
     merged.address,
     merged.phone,
     merged.email,
@@ -361,16 +375,19 @@ export function saveCachedProduct(product: OfficialProduct): void {
 
 export function createQuotation(quotation: Quotation): Quotation {
   const database = getDb();
+  const selectedStore = quotation.store || quotation.customer.store || 'Whitefield';
+
   const createTx = database.transaction(() => {
     database.prepare(`
       INSERT INTO quotations (
-        id, quotation_number, quotation_date, customer_name, customer_phone, customer_email, customer_address,
+        id, quotation_number, quotation_date, store, customer_name, customer_phone, customer_email, customer_address,
         total_qty, total_mrp, total_discount, grand_total, notes, bank_details, company_info, created_at, updated_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       quotation.id,
       quotation.quotationNumber,
       quotation.date,
+      selectedStore,
       quotation.customer.name,
       quotation.customer.phone || '',
       quotation.customer.email || '',
@@ -423,7 +440,7 @@ export function createQuotation(quotation: Quotation): Quotation {
   });
 
   createTx();
-  return quotation;
+  return { ...quotation, store: selectedStore };
 }
 
 export function getQuotationById(id: string): Quotation | null {
@@ -465,12 +482,14 @@ export function getQuotationById(id: string): Quotation | null {
     id: row.id,
     quotationNumber: row.quotation_number,
     date: row.quotation_date,
+    store: row.store || 'Whitefield',
     customer: {
       name: row.customer_name,
       phone: row.customer_phone || '',
       email: row.customer_email || '',
       address: row.customer_address || '',
       date: row.quotation_date,
+      store: row.store || 'Whitefield',
     },
     items,
     totalQty: row.total_qty,
@@ -498,11 +517,12 @@ export function getAllQuotations(query?: string): Quotation[] {
       LEFT JOIN quotation_items qi ON q.id = qi.quotation_id
       WHERE q.quotation_number LIKE ?
          OR q.customer_name LIKE ?
+         OR q.store LIKE ?
          OR qi.model LIKE ?
          OR qi.product_name LIKE ?
       ORDER BY q.created_at DESC
     `;
-    params = [q, q, q, q];
+    params = [q, q, q, q, q];
   }
 
   const rows = database.prepare(sql).all(...params) as any[];
@@ -540,12 +560,14 @@ export function getAllQuotations(query?: string): Quotation[] {
       id: row.id,
       quotationNumber: row.quotation_number,
       date: row.quotation_date,
+      store: row.store || 'Whitefield',
       customer: {
         name: row.customer_name,
         phone: row.customer_phone || '',
         email: row.customer_email || '',
         address: row.customer_address || '',
         date: row.quotation_date,
+        store: row.store || 'Whitefield',
       },
       items,
       totalQty: row.total_qty,
@@ -560,6 +582,39 @@ export function getAllQuotations(query?: string): Quotation[] {
       status: row.status,
     };
   });
+}
+
+export function duplicateQuotation(id: string): Quotation | null {
+  const original = getQuotationById(id);
+  if (!original) return null;
+
+  const newQuotationNumber = getNextQuotationNumber();
+  const newId = `quote_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const now = new Date().toISOString();
+  const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+  const duplicated: Quotation = {
+    ...original,
+    id: newId,
+    quotationNumber: newQuotationNumber,
+    date: dateStr,
+    store: original.store || 'Whitefield',
+    customer: {
+      ...original.customer,
+      date: dateStr,
+      store: original.store || 'Whitefield',
+    },
+    items: original.items.map((it) => ({
+      ...it,
+      id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    })),
+    createdAt: now,
+    updatedAt: now,
+    status: 'DRAFT',
+  };
+
+  createQuotation(duplicated);
+  return duplicated;
 }
 
 export function deleteQuotation(id: string): boolean {

@@ -1,5 +1,18 @@
 export type Brand = 'BOSCH' | 'SIEMENS' | 'OTHER';
 
+export interface StoreInfo {
+  id: string;
+  name: string;
+}
+
+export const HARITHA_STORES: StoreInfo[] = [
+  { id: 'whitefield', name: 'Whitefield' },
+  { id: 'battarahalli', name: 'Battarahalli' },
+  { id: 'basavanagudi', name: 'Basavanagudi' },
+];
+
+export type StoreName = 'Whitefield' | 'Battarahalli' | 'Basavanagudi';
+
 export interface ProductSpecification {
   name: string;
   value: string;
@@ -49,6 +62,7 @@ export interface CustomerDetails {
   email: string;
   address: string;
   date: string;
+  store?: string;
 }
 
 export interface DealershipSettings {
@@ -76,6 +90,7 @@ export interface Quotation {
   id: string;
   quotationNumber: string;
   date: string;
+  store: string;
   customer: CustomerDetails;
   items: QuotationItem[];
   totalQty: number;

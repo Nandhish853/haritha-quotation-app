@@ -59,7 +59,7 @@ async function runValidationTests() {
   // -------------------------------------------------------------
   console.log('--- TEST 4: Multi-Product Independent Pricing & Grand Total ---');
   const item1: QuotationItem = {
-    id: 'test-p1',
+    id: `val-p1-${Date.now()}`,
     slNo: 1,
     brand: 'BOSCH',
     category: 'HOB',
@@ -78,7 +78,7 @@ async function runValidationTests() {
   };
 
   const item2: QuotationItem = {
-    id: 'test-p2',
+    id: `val-p2-${Date.now()}`,
     slNo: 2,
     brand: 'BOSCH',
     category: 'HOOD',
@@ -116,12 +116,14 @@ async function runValidationTests() {
     id: `val-quote-${Date.now()}`,
     quotationNumber: getNextQuotationNumber(),
     date: '20/08/2026',
+    store: 'Whitefield',
     customer: {
       name: 'Ramesh Naidu',
       phone: '+91 98480 99887',
       email: 'ramesh@example.com',
       address: 'Whitefield, Bangalore',
       date: '20/08/2026',
+      store: 'Whitefield',
     },
     items: itemsList,
     totalQty: totals4.totalQty,
