@@ -38,3 +38,5 @@ next-env.d.ts
 # generated pdfs and sqlite
 *.pdf
 /data/
+
+.vercel

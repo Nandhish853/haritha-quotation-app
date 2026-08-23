@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Quotation - HE-2026-0028</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 8mm 8mm 8mm 8mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 9.5px;
+      line-height: 1.35;
+      width: 100%;
+    }
+    .page-container {
+      width: 100%;
+      max-width: 194mm;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 279mm;
+    }
+    .top-content {
+      width: 100%;
+    }
+
+    /* 1. Header Box */
+    .header-box {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 12px 16px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 3px solid #e11d48;
+    }
+    .company-title {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.8px;
+      margin: 0;
+      color: #ffffff;
+      line-height: 1.1;
+      text-transform: uppercase;
+    }
+    .store-subtitle {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      margin-top: 3px;
+      color: #cbd5e1;
+      text-transform: uppercase;
+    }
+    .quotation-badge {
+      background: #e11d48;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      padding: 6px 16px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+
+    /* 2. Metadata Card */
+    .metadata-card {
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .meta-col {
+      display: flex;
+      flex-direction: column;
+    }
+    .meta-label {
+      font-size: 7.5px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 2px;
+    }
+    .meta-value-bold {
+      font-size: 12px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 1px;
+    }
+    .meta-sub {
+      font-size: 8.5px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .meta-detail-row {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      margin-top: 1.5px;
+      font-size: 9px;
+    }
+
+    /* 3. Product Table */
+    .product-table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      margin-top: 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .product-table th {
+      background: #1e293b;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 8px;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      padding: 6px 3px;
+      border-right: 1px solid #334155;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .product-table th:last-child {
+      border-right: none;
+    }
+    .item-row {
+      border-bottom: 1px solid #e2e8f0;
+      page-break-inside: avoid;
+    }
+    .even-row {
+      background-color: #fafbfc;
+    }
+    .product-table td {
+      border-right: 1px solid #f1f5f9;
+      padding: 5px 3px;
+      vertical-align: middle;
+      font-size: 8.5px;
+    }
+    .product-table td:last-child {
+      border-right: none;
+    }
+
+    /* Column Widths (Sum = 100%) */
+    .col-sl { width: 5%; text-align: center; font-weight: bold; color: #334155; }
+    .col-brand { width: 10%; text-align: center; }
+    .col-cat { width: 10%; text-align: center; font-weight: 600; font-size: 8px; color: #334155; text-transform: uppercase; word-break: break-word; }
+    .col-model { width: 12%; text-align: center; font-family: 'Courier New', monospace; font-weight: 700; font-size: 8.5px; color: #0f172a; word-break: break-all; }
+    .col-img { width: 11%; text-align: center; }
+    .col-desc { width: 22%; text-align: left; padding-left: 6px !important; padding-right: 6px !important; }
+    .col-qty { width: 5%; text-align: center; font-weight: 700; color: #0f172a; }
+    .col-mrp { width: 8.5%; text-align: right; font-size: 8px; color: #64748b; padding-right: 5px !important; white-space: nowrap; }
+    .col-price { width: 8.5%; text-align: right; font-weight: 700; font-size: 8.5px; color: #0f172a; padding-right: 5px !important; white-space: nowrap; }
+    .col-total { width: 8%; text-align: right; font-weight: 800; font-size: 9px; color: #0f172a; background-color: #f8fafc; padding-right: 6px !important; white-space: nowrap; }
+
+    .brand-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 7.5px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      background: #1e293b;
+      border: 1px solid #0f172a;
+      border-radius: 3px;
+      text-transform: uppercase;
+    }
+    .img-box {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      padding: 1px;
+    }
+    .prod-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .no-img-box {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8fafc;
+      font-size: 7.5px;
+      color: #94a3b8;
+      border: 1px dashed #cbd5e1;
+      border-radius: 3px;
+    }
+    .prod-title {
+      font-weight: 700;
+      font-size: 8.5px;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .specs-list {
+      margin: 2px 0 0 0;
+      padding-left: 12px;
+      font-size: 7.5px;
+      color: #475569;
+      line-height: 1.25;
+    }
+
+    /* 4. Summary Bar */
+    .summary-bar {
+      margin-top: 6px;
+      padding: 6px 10px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .summary-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 9px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .summary-left strong {
+      color: #0f172a;
+    }
+    .grand-total-badge {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 4.5px 12px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }
+    .words-line {
+      margin-top: 3px;
+      font-size: 7.5px;
+      color: #64748b;
+      font-style: italic;
+    }
+
+    /* 5. Bottom Section (Notes, Bank Table, Signature) */
+    .bottom-section {
+      margin-top: 8px;
+      page-break-inside: avoid;
+      background: #fafbfc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 8px 12px;
+    }
+    .notes-header {
+      font-size: 8.5px;
+      font-weight: 800;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 3px;
+    }
+    .notes-item {
+      font-size: 7.5px;
+      color: #334155;
+      line-height: 1.3;
+      margin-bottom: 1.5px;
+    }
+    .bank-table-wrapper {
+      margin: 4px 0;
+      max-width: 270px;
+    }
+    .bank-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid #0f172a;
+      background: #ffffff;
+    }
+    .bank-table td {
+      border: 1px solid #0f172a;
+      padding: 2px 6px;
+      font-size: 7.5px;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .bank-table td strong {
+      font-weight: 800;
+    }
+    .signature-row {
+      margin-top: 4px;
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-end;
+      padding-top: 2px;
+    }
+    .sign-box {
+      text-align: right;
+    }
+    .sign-title {
+      font-size: 8.5px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .sign-sub {
+      font-size: 7px;
+      color: #64748b;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="top-content">
+      <!-- Header Box (Company & Store) -->
+      <div class="header-box">
+        <div>
+          <h1 class="company-title">HARITHA ENTERPRISES</h1>
+          <div class="store-subtitle">WHITEFIELD</div>
+        </div>
+        <div>
+          <div class="quotation-badge">QUOTATION</div>
+        </div>
+      </div>
+
+      <!-- Customer & Metadata Card -->
+      <div class="metadata-card">
+        <div class="meta-col">
+          <span class="meta-label">QUOTATION TO:</span>
+          <span class="meta-value-bold">murthy</span>
+          <span class="meta-sub">+91 98480 12345 &nbsp;•&nbsp; murthy@example.com &nbsp;•&nbsp; Whitefield, Bangalore</span>
+        </div>
+        <div class="meta-col" style="text-align: right;">
+          <span class="meta-label">QUOTATION DETAILS:</span>
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Quotation No:</span>
+            <span style="font-family: 'Courier New', monospace; font-weight: 800; color: #e11d48; font-size: 10px;">HE-2026-0028</span>
+          </div>
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Date:</span>
+            <span style="font-weight: 700; color: #0f172a; font-size: 9px;">23/08/2026</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Product Table -->
+      <table class="product-table">
+        <thead>
+          <tr>
+            <th class="col-sl">SL.</th>
+            <th class="col-brand">BRAND</th>
+            <th class="col-cat">CATEGORY</th>
+            <th class="col-model">MODEL</th>
+            <th class="col-img">IMAGE</th>
+            <th class="col-desc">PRODUCT &amp; SPECIFICATIONS</th>
+            <th class="col-qty">QTY</th>
+            <th class="col-mrp">MRP (₹)</th>
+            <th class="col-price">BEST PRICE (₹)</th>
+            <th class="col-total">TOTAL (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+      <tr class="item-row ">
+        <td class="col-sl">1</td>
+        <td class="col-brand"><span class="brand-badge">BOSCH</span></td>
+        <td class="col-cat">MICROWAVE</td>
+        <td class="col-model">BEL554MH2I</td>
+        <td class="col-img"><div class="no-img-box">No Photo</div></td>
+        <td class="col-desc">
+          <div class="prod-title">Series 6 Built-in Microwave Oven with grill 25 l Stainless steel</div>
+          <ul class="specs-list">
+          <li>Built-in Microwave with Grill</li><li>25 Litres Capacity</li><li>8 Auto Programmes</li><li>Stainless steel cavity</li>
+        </ul>
+        </td>
+        <td class="col-qty">1</td>
+        <td class="col-mrp">₹1,79,990</td>
+        <td class="col-price">₹1,59,992</td>
+        <td class="col-total">₹1,59,992</td>
+      </tr>
+    
+        </tbody>
+      </table>
+
+      <!-- Summary Bar -->
+      <div class="summary-bar">
+        <div class="summary-left">
+          <span>Total Units: <strong>1</strong></span>
+          <span>Total MRP: <strong>₹1,79,990</strong></span>
+        </div>
+        <div class="grand-total-badge">
+          GRAND TOTAL: ₹1,59,992
+        </div>
+      </div>
+      <div class="words-line">
+        <strong>Amount in Words:</strong> Rupees One Lakh Fifty Nine Thousand Nine Hundred and Ninety Two Only
+      </div>
+    </div>
+
+    <!-- Bottom Section (Notes & Bank Details & Signature) -->
+    <div class="bottom-section">
+      <div class="notes-header">NOTE:</div>
+      <div class="notes-item">1. Goods once sold will not be taken back or exchanged.</div>
+      <div class="notes-item">2. Our responsibility ceases with the delivery of the product.</div>
+      <div class="notes-item">3. 100% Payment should be made in the name of HARITHA ENTERPRISES by payer's a/c cheque / DD, Also NEFT &amp; online Transfer can be done directly to our current acc</div>
+      
+      <!-- Structured Bank Details Table -->
+      <div class="bank-table-wrapper">
+        <table class="bank-table">
+          <tbody>
+            <tr>
+              <td><strong>Name:</strong> HARITHA ENTERPRISES</td>
+            </tr>
+            <tr>
+              <td><strong>Account number:</strong> 10240352737</td>
+            </tr>
+            <tr>
+              <td><strong>IFSC:</strong> IDFB0080153</td>
+            </tr>
+            <tr>
+              <td><strong>SWIFT code:</strong> IDFBINBBMUM</td>
+            </tr>
+            <tr>
+              <td><strong>Bank name:</strong> IDFC FIRST</td>
+            </tr>
+            <tr>
+              <td><strong>Branch:</strong> Whitefield Branch</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="notes-item">4. Delivery of the products will be given to ground floor only.</div>
+      <div class="notes-item">5. For buildings where the service lift / escalator is not available and manual lifting is required labour charges of Rs 250/- per floor per appliances after ground floor shall be paid by the customer.</div>
+      <div class="notes-item">6. Prices may vary from time to time , subjected to billing date .</div>
+      <div class="notes-item">7. Subjected to Bangalore jurisdiction</div>
+      <div class="notes-item">8. Transportation Extra</div>
+      <div class="notes-item">9. Quotation valid for 7days only</div>
+
+      <!-- Signature Area -->
+      <div class="signature-row">
+        <div class="sign-box">
+          <div class="sign-title">For HARITHA ENTERPRISES</div>
+          <div class="sign-sub">Authorized Signatory</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

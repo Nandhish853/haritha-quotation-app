@@ -51,15 +51,16 @@ async function getBase64Image(url?: string | null): Promise<string | null> {
 
 /**
  * Generates the clean, customer-facing HTML for the Quotation PDF.
- * - Authoritative company header: ONLY "HARITHA ENTERPRISES" (No Bosch/Siemens subtitle).
- * - Bosch/Siemens appear strictly in individual product BRAND columns.
- * - Exact terms & conditions and structured bank details at the bottom.
- * - Uses the final user-edited MRP, Best Price, and line totals.
+ * - Perfectly balanced A4 layout with consistent 8mm margins.
+ * - Fixed column widths totaling 100%.
+ * - Company header: ONLY "HARITHA ENTERPRISES" with Store name directly below.
+ * - Right-aligned currency numbers and centered images.
  */
 export async function generateQuotationHtml(quotation: Quotation): Promise<string> {
   const company = quotation.companyInfo;
   const customer = quotation.customer;
   const bank = quotation.bankDetails;
+  const storeName = (quotation.store || customer.store || 'Whitefield').toUpperCase();
 
   // Pre-fetch all images to inline base64
   const base64Images = await Promise.all(
@@ -75,40 +76,39 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     const imgData = base64Images[idx];
 
     const specsHtml = Array.isArray(item.specifications) && item.specifications.length > 0
-      ? `<ul style="margin: 3px 0 0 0; padding-left: 14px; font-size: 8.5px; color: #475569; line-height: 1.35;">
+      ? `<ul class="specs-list">
           ${item.specifications.slice(0, 4).map(s => `<li>${s}</li>`).join('')}
         </ul>`
       : '';
 
     const imageHtml = imgData
-      ? `<div style="width: 58px; height: 58px; margin: 0 auto; display: flex; align-items: center; justify-content: center; background: #ffffff; padding: 2px;">
-          <img src="${imgData}" alt="${item.model}" style="max-width: 100%; max-height: 100%; object-fit: contain; display: block;" />
+      ? `<div class="img-box">
+          <img src="${imgData}" alt="${item.model}" class="prod-img" />
         </div>`
-      : `<div style="width: 58px; height: 58px; margin: 0 auto; display: flex; align-items: center; justify-content: center; background: #f8fafc; font-size: 8px; color: #94a3b8; border: 1px dashed #cbd5e1; border-radius: 4px;">No Photo</div>`;
+      : `<div class="no-img-box">No Photo</div>`;
 
-    const brandBadge = `<span style="display: inline-block; padding: 2.5px 7px; font-size: 8px; font-weight: 800; letter-spacing: 0.5px; color: #ffffff; background: #1e293b; border: 1px solid #0f172a; border-radius: 3px; text-transform: uppercase;">${item.brand}</span>`;
+    const brandBadge = `<span class="brand-badge">${item.brand}</span>`;
 
     return `
-      <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #fafbfc;' : 'background-color: #ffffff;'}">
-        <td style="padding: 6px 4px; text-align: center; font-weight: bold; color: #334155; font-size: 9.5px; vertical-align: middle;">${idx + 1}</td>
-        <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">${brandBadge}</td>
-        <td style="padding: 6px 4px; text-align: center; font-weight: 600; font-size: 8.5px; color: #334155; text-transform: uppercase; vertical-align: middle;">${item.category}</td>
-        <td style="padding: 6px 4px; text-align: center; font-family: 'Courier New', monospace; font-weight: 700; font-size: 9.5px; color: #0f172a; vertical-align: middle;">${item.model}</td>
-        <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">${imageHtml}</td>
-        <td style="padding: 6px 8px; vertical-align: middle;">
-          <div style="font-weight: 700; font-size: 9.5px; color: #0f172a; line-height: 1.25;">${item.productName}</div>
+      <tr class="item-row ${idx % 2 === 1 ? 'even-row' : ''}">
+        <td class="col-sl">${idx + 1}</td>
+        <td class="col-brand">${brandBadge}</td>
+        <td class="col-cat">${item.category}</td>
+        <td class="col-model">${item.model}</td>
+        <td class="col-img">${imageHtml}</td>
+        <td class="col-desc">
+          <div class="prod-title">${item.productName}</div>
           ${specsHtml}
         </td>
-        <td style="padding: 6px 4px; text-align: center; font-weight: 700; font-size: 9.5px; color: #0f172a; vertical-align: middle;">${item.qty}</td>
-        <td style="padding: 6px 6px; text-align: right; font-size: 9px; color: #64748b; vertical-align: middle; white-space: nowrap;">${formatINR(item.mrp)}</td>
-        <td style="padding: 6px 6px; text-align: right; font-weight: 700; font-size: 9.5px; color: #0f172a; vertical-align: middle; white-space: nowrap;">${formatINR(item.bestPrice)}</td>
-        <td style="padding: 6px 8px; text-align: right; font-weight: 800; font-size: 10px; color: #0f172a; background-color: #f8fafc; vertical-align: middle; white-space: nowrap;">${formatINR(item.totalPrice)}</td>
+        <td class="col-qty">${item.qty}</td>
+        <td class="col-mrp">${formatINR(item.mrp)}</td>
+        <td class="col-price">${formatINR(item.bestPrice)}</td>
+        <td class="col-total">${formatINR(item.totalPrice)}</td>
       </tr>
     `;
   }).join('');
 
-  return `
-<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -116,32 +116,41 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
   <style>
     @page {
       size: A4 portrait;
-      margin: 8mm 8mm 10mm 8mm;
+      margin: 8mm 8mm 8mm 8mm;
     }
     * {
       box-sizing: border-box;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    html, body {
       margin: 0;
       padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       color: #0f172a;
       background: #ffffff;
       font-size: 9.5px;
-    }
-    .container {
+      line-height: 1.35;
       width: 100%;
+    }
+    .page-container {
+      width: 100%;
+      max-width: 194mm;
+      margin: 0 auto;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      min-height: 278mm;
+      min-height: 279mm;
     }
+    .top-content {
+      width: 100%;
+    }
+
+    /* 1. Header Box */
     .header-box {
       background: #0f172a;
       color: #ffffff;
-      padding: 14px 18px;
+      padding: 12px 16px;
       border-radius: 6px;
       display: flex;
       align-items: center;
@@ -149,15 +158,16 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       border-bottom: 3px solid #e11d48;
     }
     .company-title {
-      font-size: 21px;
+      font-size: 20px;
       font-weight: 900;
       letter-spacing: 0.8px;
       margin: 0;
       color: #ffffff;
       line-height: 1.1;
+      text-transform: uppercase;
     }
     .store-subtitle {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       letter-spacing: 0.8px;
       margin-top: 3px;
@@ -173,8 +183,10 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       padding: 6px 16px;
       border-radius: 4px;
       text-transform: uppercase;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25);
     }
+
+    /* 2. Metadata Card */
     .metadata-card {
       margin-top: 8px;
       padding: 8px 12px;
@@ -183,6 +195,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       border-radius: 6px;
       display: flex;
       justify-content: space-between;
+      align-items: flex-start;
     }
     .meta-col {
       display: flex;
@@ -194,6 +207,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       color: #64748b;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      margin-bottom: 2px;
     }
     .meta-value-bold {
       font-size: 12px;
@@ -206,8 +220,19 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       color: #475569;
       margin-top: 2px;
     }
+    .meta-detail-row {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      margin-top: 1.5px;
+      font-size: 9px;
+    }
+
+    /* 3. Product Table */
     .product-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin-top: 8px;
       border: 1px solid #cbd5e1;
@@ -218,24 +243,105 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       background: #1e293b;
       color: #ffffff;
       font-weight: 700;
-      font-size: 8.5px;
-      letter-spacing: 0.4px;
+      font-size: 8px;
+      letter-spacing: 0.3px;
       text-transform: uppercase;
-      padding: 7px 4px;
+      padding: 6px 3px;
       border-right: 1px solid #334155;
+      text-align: center;
+      vertical-align: middle;
     }
     .product-table th:last-child {
       border-right: none;
     }
+    .item-row {
+      border-bottom: 1px solid #e2e8f0;
+      page-break-inside: avoid;
+    }
+    .even-row {
+      background-color: #fafbfc;
+    }
     .product-table td {
       border-right: 1px solid #f1f5f9;
+      padding: 5px 3px;
+      vertical-align: middle;
+      font-size: 8.5px;
     }
     .product-table td:last-child {
       border-right: none;
     }
+
+    /* Column Widths (Sum = 100%) */
+    .col-sl { width: 5%; text-align: center; font-weight: bold; color: #334155; }
+    .col-brand { width: 10%; text-align: center; }
+    .col-cat { width: 10%; text-align: center; font-weight: 600; font-size: 8px; color: #334155; text-transform: uppercase; word-break: break-word; }
+    .col-model { width: 12%; text-align: center; font-family: 'Courier New', monospace; font-weight: 700; font-size: 8.5px; color: #0f172a; word-break: break-all; }
+    .col-img { width: 11%; text-align: center; }
+    .col-desc { width: 22%; text-align: left; padding-left: 6px !important; padding-right: 6px !important; }
+    .col-qty { width: 5%; text-align: center; font-weight: 700; color: #0f172a; }
+    .col-mrp { width: 8.5%; text-align: right; font-size: 8px; color: #64748b; padding-right: 5px !important; white-space: nowrap; }
+    .col-price { width: 8.5%; text-align: right; font-weight: 700; font-size: 8.5px; color: #0f172a; padding-right: 5px !important; white-space: nowrap; }
+    .col-total { width: 8%; text-align: right; font-weight: 800; font-size: 9px; color: #0f172a; background-color: #f8fafc; padding-right: 6px !important; white-space: nowrap; }
+
+    .brand-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 7.5px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      background: #1e293b;
+      border: 1px solid #0f172a;
+      border-radius: 3px;
+      text-transform: uppercase;
+    }
+    .img-box {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      padding: 1px;
+    }
+    .prod-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .no-img-box {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8fafc;
+      font-size: 7.5px;
+      color: #94a3b8;
+      border: 1px dashed #cbd5e1;
+      border-radius: 3px;
+    }
+    .prod-title {
+      font-weight: 700;
+      font-size: 8.5px;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .specs-list {
+      margin: 2px 0 0 0;
+      padding-left: 12px;
+      font-size: 7.5px;
+      color: #475569;
+      line-height: 1.25;
+    }
+
+    /* 4. Summary Bar */
     .summary-bar {
       margin-top: 6px;
-      padding: 7px 12px;
+      padding: 6px 10px;
       background: #f1f5f9;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
@@ -247,7 +353,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       display: flex;
       align-items: center;
       gap: 16px;
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 600;
       color: #334155;
     }
@@ -257,20 +363,22 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     .grand-total-badge {
       background: #0f172a;
       color: #ffffff;
-      padding: 5px 14px;
+      padding: 4.5px 12px;
       border-radius: 4px;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 800;
       letter-spacing: 0.5px;
     }
     .words-line {
       margin-top: 3px;
-      font-size: 8px;
+      font-size: 7.5px;
       color: #64748b;
       font-style: italic;
     }
+
+    /* 5. Bottom Section (Notes, Bank Table, Signature) */
     .bottom-section {
-      margin-top: 10px;
+      margin-top: 8px;
       page-break-inside: avoid;
       background: #fafbfc;
       border: 1px solid #e2e8f0;
@@ -278,22 +386,22 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       padding: 8px 12px;
     }
     .notes-header {
-      font-size: 9px;
+      font-size: 8.5px;
       font-weight: 800;
       color: #0f172a;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      margin-bottom: 4px;
+      margin-bottom: 3px;
     }
     .notes-item {
-      font-size: 8.5px;
+      font-size: 7.5px;
       color: #334155;
-      line-height: 1.35;
-      margin-bottom: 2px;
+      line-height: 1.3;
+      margin-bottom: 1.5px;
     }
     .bank-table-wrapper {
-      margin: 6px 0;
-      max-width: 280px;
+      margin: 4px 0;
+      max-width: 270px;
     }
     .bank-table {
       width: 100%;
@@ -303,51 +411,51 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     }
     .bank-table td {
       border: 1px solid #0f172a;
-      padding: 2.5px 6px;
-      font-size: 8.5px;
+      padding: 2px 6px;
+      font-size: 7.5px;
       color: #0f172a;
-      line-height: 1.25;
+      line-height: 1.2;
     }
     .bank-table td strong {
       font-weight: 800;
     }
     .signature-row {
-      margin-top: 6px;
+      margin-top: 4px;
       display: flex;
       justify-content: flex-end;
       align-items: flex-end;
-      padding-top: 4px;
+      padding-top: 2px;
     }
     .sign-box {
       text-align: right;
     }
     .sign-title {
-      font-size: 9px;
+      font-size: 8.5px;
       font-weight: 800;
       color: #0f172a;
     }
     .sign-sub {
-      font-size: 7.5px;
+      font-size: 7px;
       color: #64748b;
-      margin-top: 14px;
+      margin-top: 10px;
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div>
-      <!-- Header Box (Company & Selected Store) -->
+  <div class="page-container">
+    <div class="top-content">
+      <!-- Header Box (Company & Store) -->
       <div class="header-box">
         <div>
           <h1 class="company-title">${company.companyName || 'HARITHA ENTERPRISES'}</h1>
-          <div class="store-subtitle">${quotation.store || quotation.customer.store || 'Whitefield'}</div>
+          <div class="store-subtitle">${storeName}</div>
         </div>
         <div>
           <div class="quotation-badge">QUOTATION</div>
         </div>
       </div>
 
-      <!-- Customer & Metadata -->
+      <!-- Customer & Metadata Card -->
       <div class="metadata-card">
         <div class="meta-col">
           <span class="meta-label">QUOTATION TO:</span>
@@ -359,31 +467,31 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
         </div>
         <div class="meta-col" style="text-align: right;">
           <span class="meta-label">QUOTATION DETAILS:</span>
-          <div style="margin-top: 2px;">
-            <span style="font-size: 9px; font-weight: 600; color: #475569;">Quotation No:</span>
-            <span style="font-family: 'Courier New', monospace; font-weight: 800; color: #e11d48; font-size: 10.5px;">${quotation.quotationNumber}</span>
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Quotation No:</span>
+            <span style="font-family: 'Courier New', monospace; font-weight: 800; color: #e11d48; font-size: 10px;">${quotation.quotationNumber}</span>
           </div>
-          <div style="margin-top: 1px;">
-            <span style="font-size: 9px; font-weight: 600; color: #475569;">Date:</span>
-            <span style="font-weight: 700; color: #0f172a; font-size: 9.5px;">${quotation.date}</span>
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Date:</span>
+            <span style="font-weight: 700; color: #0f172a; font-size: 9px;">${quotation.date}</span>
           </div>
         </div>
       </div>
 
-      <!-- Products Table (NO Discount Column) -->
+      <!-- Product Table -->
       <table class="product-table">
         <thead>
           <tr>
-            <th style="width: 4%; text-align: center;">SL</th>
-            <th style="width: 9%; text-align: center;">BRAND</th>
-            <th style="width: 10%; text-align: center;">CATEGORY</th>
-            <th style="width: 13%; text-align: center;">MODEL</th>
-            <th style="width: 11%; text-align: center;">IMAGE</th>
-            <th style="width: 29%; text-align: left; padding-left: 8px;">PRODUCT & SPECIFICATIONS</th>
-            <th style="width: 5%; text-align: center;">QTY</th>
-            <th style="width: 9%; text-align: right; padding-right: 6px;">MRP</th>
-            <th style="width: 10%; text-align: right; padding-right: 6px;">BEST PRICE</th>
-            <th style="width: 10%; text-align: right; padding-right: 8px;">TOTAL</th>
+            <th class="col-sl">SL.</th>
+            <th class="col-brand">BRAND</th>
+            <th class="col-cat">CATEGORY</th>
+            <th class="col-model">MODEL</th>
+            <th class="col-img">IMAGE</th>
+            <th class="col-desc">PRODUCT &amp; SPECIFICATIONS</th>
+            <th class="col-qty">QTY</th>
+            <th class="col-mrp">MRP (₹)</th>
+            <th class="col-price">BEST PRICE (₹)</th>
+            <th class="col-total">TOTAL (₹)</th>
           </tr>
         </thead>
         <tbody>
@@ -391,7 +499,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
         </tbody>
       </table>
 
-      <!-- Grand Total Summary Bar -->
+      <!-- Summary Bar -->
       <div class="summary-bar">
         <div class="summary-left">
           <span>Total Units: <strong>${quotation.totalQty}</strong></span>
@@ -406,12 +514,12 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       </div>
     </div>
 
-    <!-- Bottom Section: Exact Reference Notes & Bank Details Box -->
+    <!-- Bottom Section (Notes & Bank Details & Signature) -->
     <div class="bottom-section">
       <div class="notes-header">NOTE:</div>
       <div class="notes-item">1. Goods once sold will not be taken back or exchanged.</div>
       <div class="notes-item">2. Our responsibility ceases with the delivery of the product.</div>
-      <div class="notes-item">3. 100% Payment should be made in the name of HARITHA ENTERPRISES by payer's a/c cheque / DD, Also NEFT & online Transfer can be done directly to our current acc</div>
+      <div class="notes-item">3. 100% Payment should be made in the name of HARITHA ENTERPRISES by payer's a/c cheque / DD, Also NEFT &amp; online Transfer can be done directly to our current acc</div>
       
       <!-- Structured Bank Details Table -->
       <div class="bank-table-wrapper">
@@ -456,8 +564,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     </div>
   </div>
 </body>
-</html>
-  `;
+</html>`;
 }
 
 /**
@@ -511,6 +618,10 @@ export async function generateQuotationPdf(quotation: Quotation): Promise<Buffer
   return generateJsPdfFallback(quotation);
 }
 
+/**
+ * Pure JavaScript jsPDF Vector Engine for Serverless Deployments.
+ * Precision-aligned to 194mm printable width on A4 with balanced spacing.
+ */
 async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -518,15 +629,18 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
   const margin = 8;
+  const contentWidth = pageWidth - margin * 2; // 194mm
 
-  // Header (ONLY HARITHA ENTERPRISES & Store)
-  doc.setFillColor(15, 23, 42);
-  doc.rect(margin, margin, pageWidth - margin * 2, 16, 'F');
-  doc.setFillColor(225, 29, 72);
-  doc.rect(margin, margin + 15, pageWidth - margin * 2, 1, 'F');
+  const storeName = (quotation.store || quotation.customer.store || 'Whitefield').toUpperCase();
+
+  // 1. Header (HARITHA ENTERPRISES & Store)
+  doc.setFillColor(15, 23, 42); // #0f172a
+  doc.rect(margin, margin, contentWidth, 15, 'F');
+  doc.setFillColor(225, 29, 72); // #e11d48
+  doc.rect(margin, margin + 14.2, contentWidth, 0.8, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
@@ -536,49 +650,62 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(203, 213, 225);
-  doc.text((quotation.store || quotation.customer.store || 'Whitefield').toUpperCase(), margin + 4, margin + 12);
+  doc.text(storeName, margin + 4, margin + 12);
 
   // Quotation Badge
   doc.setFillColor(225, 29, 72);
-  doc.rect(pageWidth - margin - 35, margin + 2, 31, 10, 'F');
+  doc.roundedRect(pageWidth - margin - 32, margin + 3, 28, 9, 1, 1, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('QUOTATION', pageWidth - margin - 19.5, margin + 8.5, { align: 'center' });
+  doc.setFontSize(8);
+  doc.text('QUOTATION', pageWidth - margin - 18, margin + 8.5, { align: 'center' });
 
-  // Metadata Card
+  // 2. Metadata Card
   const metaY = margin + 17;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.rect(margin, metaY, pageWidth - margin * 2, 15, 'FD');
+  doc.roundedRect(margin, metaY, contentWidth, 14, 1, 1, 'FD');
 
   doc.setTextColor(100, 116, 139);
   doc.setFontSize(7);
   doc.setFont('helvetica', 'bold');
-  doc.text('QUOTATION TO:', margin + 3, metaY + 4.5);
+  doc.text('QUOTATION TO:', margin + 3, metaY + 4);
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(9.5);
-  doc.text(quotation.customer.name || 'Valued Customer', margin + 3, metaY + 8.5);
+  doc.text(quotation.customer.name || 'Valued Customer', margin + 3, metaY + 8);
 
   doc.setTextColor(71, 85, 105);
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'normal');
   const custLine = [quotation.customer.phone, quotation.customer.email, quotation.customer.address].filter(Boolean).join(' • ');
   if (custLine) {
-    doc.text(custLine, margin + 3, metaY + 12.5);
+    doc.text(custLine, margin + 3, metaY + 11.8);
   }
 
-  const rX = pageWidth - margin - 55;
+  const rX = pageWidth - margin - 52;
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
-  doc.text('QUOTATION DETAILS:', rX, metaY + 4.5);
+  doc.text('QUOTATION DETAILS:', rX, metaY + 4);
 
+  doc.setTextColor(71, 85, 105);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text('Quotation No:', rX, metaY + 8);
+  doc.setTextColor(225, 29, 72);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(quotation.quotationNumber, rX + 20, metaY + 8);
+
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.text('Date:', rX, metaY + 11.8);
   doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text(`No: ${quotation.quotationNumber}`, rX, metaY + 8.5);
-  doc.text(`Date: ${quotation.date}`, rX, metaY + 12.5);
+  doc.text(quotation.date, rX + 20, metaY + 11.8);
 
   // Preload images
   const imagesMap: { [key: number]: string } = {};
@@ -591,7 +718,7 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     })
   );
 
-  // Table without Discount column
+  // Table Data (Without Discount Column)
   const tableData = quotation.items.map((item, idx) => {
     const specsText = Array.isArray(item.specifications) && item.specifications.length > 0
       ? item.specifications.slice(0, 3).map(s => `• ${s}`).join('\n')
@@ -611,11 +738,13 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     ];
   });
 
+  // Precise Column Widths summing to exactly 194mm (100% of usable width):
+  // SL (10) + BRAND (19) + CAT (19) + MODEL (23) + IMG (21) + SPEC (44) + QTY (10) + MRP (16) + BEST PRICE (16) + TOTAL (16) = 194mm
   autoTable(doc, {
-    startY: metaY + 17,
-    margin: { left: margin, right: margin, bottom: 50 },
+    startY: metaY + 16,
+    margin: { left: margin, right: margin, bottom: 45 },
     head: [[
-      'SL', 'BRAND', 'CATEGORY', 'MODEL', 'IMAGE', 'PRODUCT & SPECIFICATIONS', 'QTY', 'MRP', 'BEST PRICE', 'TOTAL'
+      'SL.', 'BRAND', 'CATEGORY', 'MODEL', 'IMAGE', 'PRODUCT & SPECIFICATIONS', 'QTY', 'MRP (₹)', 'BEST PRICE (₹)', 'TOTAL (₹)'
     ]],
     body: tableData,
     theme: 'grid',
@@ -623,35 +752,37 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
       fillColor: [30, 41, 59],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 7.5,
+      fontSize: 7,
       halign: 'center',
-      valign: 'middle',
-      cellPadding: 2.5,
-    },
-    bodyStyles: {
-      fontSize: 7.5,
-      textColor: [15, 23, 42],
       valign: 'middle',
       cellPadding: 2,
     },
+    bodyStyles: {
+      fontSize: 7,
+      textColor: [15, 23, 42],
+      valign: 'middle',
+      cellPadding: 2,
+      lineColor: [226, 232, 240],
+      lineWidth: 0.2,
+    },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 8 },
-      1: { halign: 'center', fontStyle: 'bold', cellWidth: 17 },
-      2: { halign: 'center', cellWidth: 20 },
-      3: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
-      4: { halign: 'center', cellWidth: 20, minCellHeight: 18 },
-      5: { halign: 'left', cellWidth: 'auto' },
+      0: { halign: 'center', cellWidth: 10 },
+      1: { halign: 'center', fontStyle: 'bold', cellWidth: 19 },
+      2: { halign: 'center', cellWidth: 19 },
+      3: { halign: 'center', fontStyle: 'bold', cellWidth: 23 },
+      4: { halign: 'center', cellWidth: 21, minCellHeight: 18 },
+      5: { halign: 'left', cellWidth: 44 },
       6: { halign: 'center', fontStyle: 'bold', cellWidth: 10 },
-      7: { halign: 'right', cellWidth: 20 },
-      8: { halign: 'right', fontStyle: 'bold', cellWidth: 21 },
-      9: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 22 },
+      7: { halign: 'right', cellWidth: 16 },
+      8: { halign: 'right', fontStyle: 'bold', cellWidth: 16 },
+      9: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 16 },
     },
     didDrawCell: (data) => {
       if (data.section === 'body' && data.column.index === 4) {
         const imgBase64 = imagesMap[data.row.index];
         if (imgBase64) {
           try {
-            const size = Math.min(data.cell.width - 2, data.cell.height - 2);
+            const size = Math.min(data.cell.width - 4, data.cell.height - 4, 15);
             const x = data.cell.x + (data.cell.width - size) / 2;
             const y = data.cell.y + (data.cell.height - size) / 2;
             doc.addImage(imgBase64, 'PNG', x, y, size, size, undefined, 'FAST');
@@ -661,80 +792,86 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     },
   });
 
-  let finalY = (doc as any).lastAutoTable.finalY + 3;
+  let finalY = (doc as any).lastAutoTable.finalY + 2.5;
   if (finalY > pageHeight - 65) {
     doc.addPage();
     finalY = margin + 5;
   }
 
-  // Summary
+  // 3. Summary Bar
   doc.setFillColor(241, 245, 249);
   doc.setDrawColor(203, 213, 225);
-  doc.rect(margin, finalY, pageWidth - margin * 2, 11, 'FD');
+  doc.roundedRect(margin, finalY, contentWidth, 9, 1, 1, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Total Units: ${quotation.totalQty}`, margin + 4, finalY + 4.5);
-  doc.text(`Total MRP: ${formatINR(quotation.totalMrp)}`, margin + 35, finalY + 4.5);
+  doc.text(`Total Units: ${quotation.totalQty}`, margin + 4, finalY + 5.5);
+  doc.text(`Total MRP: ${formatINR(quotation.totalMrp)}`, margin + 40, finalY + 5.5);
 
+  const gtWidth = 56;
   doc.setFillColor(15, 23, 42);
-  doc.rect(pageWidth - margin - 58, finalY + 1.5, 55, 8, 'F');
+  doc.roundedRect(pageWidth - margin - gtWidth, finalY + 1, gtWidth, 7, 1, 1, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(8.5);
-  doc.text(`GRAND TOTAL: ${formatINR(quotation.grandTotal)}`, pageWidth - margin - 30.5, finalY + 6.8, { align: 'center' });
+  doc.text(`GRAND TOTAL: ${formatINR(quotation.grandTotal)}`, pageWidth - margin - gtWidth / 2, finalY + 5.5, { align: 'center' });
 
+  // Amount in words
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'italic');
-  doc.text(`Amount in Words: ${numberToWordsINR(quotation.grandTotal)}`, margin + 4, finalY + 9);
+  doc.text(`Amount in Words: ${numberToWordsINR(quotation.grandTotal)}`, margin + 2, finalY + 12);
 
-  finalY += 13;
+  finalY += 14.5;
 
-  // Notes and Bank Box at bottom
+  // 4. Notes and Bank Details Section
   doc.setFillColor(250, 251, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.rect(margin, finalY, pageWidth - margin * 2, 45, 'FD');
+  doc.roundedRect(margin, finalY, contentWidth, 43, 1, 1, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('NOTE:', margin + 3, finalY + 4);
+  doc.text('NOTE:', margin + 3, finalY + 3.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
+  doc.setFontSize(5.8);
   doc.setTextColor(51, 65, 85);
-  doc.text('1. Goods once sold will not be taken back or exchanged.', margin + 3, finalY + 7.5);
-  doc.text('2. Our responsibility ceases with the delivery of the product.', margin + 3, finalY + 10.5);
-  doc.text("3. 100% Payment should be made in the name of HARITHA ENTERPRISES by payer's a/c cheque / DD, Also NEFT & online Transfer can be done directly to our current acc", margin + 3, finalY + 13.5);
+  doc.text('1. Goods once sold will not be taken back or exchanged.', margin + 3, finalY + 6.5);
+  doc.text('2. Our responsibility ceases with the delivery of the product.', margin + 3, finalY + 9.2);
+  doc.text("3. 100% Payment should be made in the name of HARITHA ENTERPRISES by payer's a/c cheque / DD, Also NEFT & online Transfer can be done directly to our current acc", margin + 3, finalY + 11.9);
 
-  // Bank table
-  const bY = finalY + 15.5;
+  // Bank Table
+  const bY = finalY + 13.5;
+  const bW = 68;
   doc.setDrawColor(15, 23, 42);
-  doc.rect(margin + 3, bY, 70, 16);
-  doc.text(`Name: ${quotation.bankDetails.accountName || 'HARITHA ENTERPRISES'}`, margin + 5, bY + 3);
-  doc.text(`Account number: ${quotation.bankDetails.accountNumber || '10240352737'}`, margin + 5, bY + 5.5);
-  doc.text(`IFSC: ${quotation.bankDetails.ifscCode || 'IDFB0080153'}`, margin + 5, bY + 8);
-  doc.text(`SWIFT code: ${quotation.bankDetails.swiftCode || 'IDFBINBBMUM'}`, margin + 5, bY + 10.5);
-  doc.text(`Bank name: ${quotation.bankDetails.bankName || 'IDFC FIRST'}`, margin + 5, bY + 13);
-  doc.text(`Branch: ${quotation.bankDetails.branch || 'Whitefield Branch'}`, margin + 5, bY + 15.5);
+  doc.rect(margin + 3, bY, bW, 14.5);
+  doc.text(`Name: ${quotation.bankDetails.accountName || 'HARITHA ENTERPRISES'}`, margin + 5, bY + 2.5);
+  doc.text(`Account number: ${quotation.bankDetails.accountNumber || '10240352737'}`, margin + 5, bY + 4.8);
+  doc.text(`IFSC: ${quotation.bankDetails.ifscCode || 'IDFB0080153'}`, margin + 5, bY + 7.1);
+  doc.text(`SWIFT code: ${quotation.bankDetails.swiftCode || 'IDFBINBBMUM'}`, margin + 5, bY + 9.4);
+  doc.text(`Bank name: ${quotation.bankDetails.bankName || 'IDFC FIRST'}`, margin + 5, bY + 11.7);
+  doc.text(`Branch: ${quotation.bankDetails.branch || 'Whitefield Branch'}`, margin + 5, bY + 14);
 
-  const n2Y = bY + 18.5;
+  const n2Y = bY + 16.5;
   doc.text('4. Delivery of the products will be given to ground floor only.', margin + 3, n2Y);
-  doc.text('5. For buildings where the service lift / escalator is not available and manual lifting is required labour charges of Rs 250/- per floor per appliances after ground floor shall be paid by the customer.', margin + 3, n2Y + 3);
-  doc.text('6. Prices may vary from time to time , subjected to billing date .', margin + 3, n2Y + 6);
-  doc.text('7. Subjected to Bangalore jurisdiction', margin + 3, n2Y + 9);
-  doc.text('8. Transportation Extra', margin + 3, n2Y + 12);
-  doc.text('9. Quotation valid for 7days only', margin + 3, n2Y + 15);
+  doc.text('5. For buildings where the service lift / escalator is not available and manual lifting is required labour charges of Rs 250/- per floor per appliances after ground floor shall be paid by the customer.', margin + 3, n2Y + 2.6);
+  doc.text('6. Prices may vary from time to time , subjected to billing date .', margin + 3, n2Y + 5.2);
+  doc.text('7. Subjected to Bangalore jurisdiction', margin + 3, n2Y + 7.8);
+  doc.text('8. Transportation Extra', margin + 3, n2Y + 10.4);
+  doc.text('9. Quotation valid for 7days only', margin + 3, n2Y + 13);
 
   // Signatory
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7);
-  doc.text(`For ${quotation.companyInfo.companyName || 'HARITHA ENTERPRISES'}`, pageWidth - margin - 5, n2Y + 10, { align: 'right' });
+  doc.setTextColor(15, 23, 42);
+  doc.text(`For ${quotation.companyInfo.companyName || 'HARITHA ENTERPRISES'}`, pageWidth - margin - 5, n2Y + 7.5, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
-  doc.text('Authorized Signatory', pageWidth - margin - 5, n2Y + 15, { align: 'right' });
+  doc.setTextColor(100, 116, 139);
+  doc.text('Authorized Signatory', pageWidth - margin - 5, n2Y + 12, { align: 'right' });
 
+  // Page Numbers
   const totalPages = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);

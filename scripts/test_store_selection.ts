@@ -101,7 +101,7 @@ async function runStoreTests() {
   createQuotation(quoteBattarahalli);
   const htmlBT = await generateQuotationHtml(quoteBattarahalli);
   if (!htmlBT.includes('HARITHA ENTERPRISES')) throw new Error('TEST 2 Failed: Missing HARITHA ENTERPRISES');
-  if (!htmlBT.includes('Battarahalli')) throw new Error('TEST 2 Failed: Missing Battarahalli store in HTML');
+  if (!htmlBT.toUpperCase().includes('BATTARAHALLI')) throw new Error('TEST 2 Failed: Missing Battarahalli store in HTML');
   console.log('TEST 2: PASSED (Battarahalli header verified) ✓\n');
 
   // -------------------------------------------------------------
@@ -123,7 +123,7 @@ async function runStoreTests() {
   createQuotation(quoteBasavanagudi);
   const htmlBG = await generateQuotationHtml(quoteBasavanagudi);
   if (!htmlBG.includes('HARITHA ENTERPRISES')) throw new Error('TEST 3 Failed: Missing HARITHA ENTERPRISES');
-  if (!htmlBG.includes('Basavanagudi')) throw new Error('TEST 3 Failed: Missing Basavanagudi store in HTML');
+  if (!htmlBG.toUpperCase().includes('BASAVANAGUDI')) throw new Error('TEST 3 Failed: Missing Basavanagudi store in HTML');
   console.log('TEST 3: PASSED (Basavanagudi header verified) ✓\n');
 
   // -------------------------------------------------------------
