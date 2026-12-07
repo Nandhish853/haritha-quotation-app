@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FileText, History, Settings, Database, PlusCircle } from 'lucide-react';
+import { History, Settings, Database, PlusCircle, FolderOpen } from 'lucide-react';
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -11,6 +11,7 @@ export default function Navigation() {
   const navItems = [
     { href: '/', label: 'New Quotation', icon: PlusCircle },
     { href: '/history', label: 'Quotation History', icon: History },
+    { href: '/sales-history', label: 'Sales Person History', icon: FolderOpen },
     { href: '/cache', label: 'Product Cache', icon: Database },
     { href: '/settings', label: 'Settings', icon: Settings },
   ];

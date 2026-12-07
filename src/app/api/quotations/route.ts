@@ -10,7 +10,8 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const q = searchParams.get('q') || undefined;
-    const quotations = getAllQuotations(q);
+    const salesPerson = searchParams.get('salesPerson') || undefined;
+    const quotations = getAllQuotations(q, salesPerson);
     return NextResponse.json({ quotations });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -20,7 +21,16 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { customer, items, store: rawStore, notes: customNotes } = body;
+    const {
+      customer,
+      items,
+      store: rawStore,
+      salesPersonName: rawSalesPerson,
+      quotationCreatedBy: rawCreatedBy,
+      referenceArchitectName: rawArchitect,
+      nextFollowUpDate: rawFollowUpDate,
+      notes: customNotes,
+    } = body;
 
     const store = (rawStore || customer?.store || '').trim();
     if (!store) {
@@ -30,6 +40,11 @@ export async function POST(req: NextRequest) {
     if (!customer || !customer.name || !customer.name.trim()) {
       return NextResponse.json({ error: 'Customer Name is required' }, { status: 400 });
     }
+
+    const salesPersonName = (rawSalesPerson ?? customer?.salesPersonName ?? '').trim();
+    const quotationCreatedBy = (rawCreatedBy ?? customer?.quotationCreatedBy ?? '').trim();
+    const referenceArchitectName = (rawArchitect ?? customer?.referenceArchitectName ?? '').trim();
+    const nextFollowUpDate = (rawFollowUpDate ?? customer?.nextFollowUpDate ?? '').trim();
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'At least one product is required' }, { status: 400 });
@@ -87,6 +102,10 @@ export async function POST(req: NextRequest) {
       quotationNumber,
       date: customer.date || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
       store,
+      salesPersonName,
+      quotationCreatedBy,
+      referenceArchitectName,
+      nextFollowUpDate,
       customer: {
         name: customer.name.trim(),
         phone: customer.phone ? customer.phone.trim() : '',
@@ -94,6 +113,10 @@ export async function POST(req: NextRequest) {
         address: customer.address ? customer.address.trim() : '',
         date: customer.date || new Date().toLocaleDateString('en-GB'),
         store,
+        salesPersonName,
+        quotationCreatedBy,
+        referenceArchitectName,
+        nextFollowUpDate,
       },
       items: processedItems,
       totalQty: totals.totalQty,

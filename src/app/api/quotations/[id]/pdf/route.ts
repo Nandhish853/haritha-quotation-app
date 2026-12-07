@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getQuotationById } from '@/lib/db';
 import { generateQuotationPdf } from '@/lib/pdf/pdfGenerator';
+import { buildQuotationPdfFilename } from '@/lib/utils/filename';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -10,7 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
 
     const pdfBuffer = await generateQuotationPdf(quotation);
-    const filename = `Haritha_Enterprises_Quotation_${quotation.quotationNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+    const filename = buildQuotationPdfFilename(quotation);
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

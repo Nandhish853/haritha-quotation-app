@@ -52,14 +52,19 @@ export default function ProductSearchBox({
         setRetrievedProduct(prod);
         setFromCache(!!data.fromCache);
 
-        const initialMrp = prod.mrp || 0;
+        const initialMrp = prod.mrp && prod.mrp > 0 ? prod.mrp : 0;
         setMrp(initialMrp);
         setQty(1);
         setDiscountPercent(defaultDiscount);
 
-        const calc = calculateFromDiscount(initialMrp, defaultDiscount, 1);
-        setDiscountAmount(calc.discountAmount);
-        setBestPrice(calc.bestPrice);
+        if (initialMrp > 0) {
+          const calc = calculateFromDiscount(initialMrp, defaultDiscount, 1);
+          setDiscountAmount(calc.discountAmount);
+          setBestPrice(calc.bestPrice);
+        } else {
+          setDiscountAmount(0);
+          setBestPrice(0);
+        }
       } else {
         setErrorMsg(data.message || 'Product not found on the official Bosch or Siemens website.');
       }
@@ -340,11 +345,20 @@ export default function ProductSearchBox({
               </div>
 
               <div className="space-y-2 text-xs">
+                {(!retrievedProduct.mrp || retrievedProduct.mrp <= 0) && (
+                  <div className="p-2 bg-amber-50 border border-amber-300 rounded text-[11px] text-amber-900 font-medium flex items-start space-x-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <span>Official MRP is unavailable on the brand website. Please enter MRP manually below.</span>
+                  </div>
+                )}
+
                 {/* Editable MRP */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-slate-700 font-semibold">MRP (₹):</label>
-                    <span className="text-[10px] text-slate-500">Fetched or Custom</span>
+                    <span className="text-[10px] text-slate-500">
+                      {retrievedProduct.mrp && retrievedProduct.mrp > 0 ? 'Official MRP (Editable)' : 'Manual Entry Required'}
+                    </span>
                   </div>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1.5 text-slate-400 font-bold">₹</span>

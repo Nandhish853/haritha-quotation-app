@@ -115,13 +115,17 @@ function initSchema(database: Database.Database) {
     );
   `);
 
-  // Quotations Table (With Store column)
+  // Quotations Table (With Store, Sales Person, Created By, Reference Architect, Next Follow-Up Date)
   database.exec(`
     CREATE TABLE IF NOT EXISTS quotations (
       id TEXT PRIMARY KEY,
       quotation_number TEXT NOT NULL UNIQUE,
       quotation_date TEXT NOT NULL,
       store TEXT NOT NULL DEFAULT 'Whitefield',
+      sales_person_name TEXT NOT NULL DEFAULT '',
+      quotation_created_by TEXT NOT NULL DEFAULT '',
+      reference_architect_name TEXT NOT NULL DEFAULT '',
+      next_follow_up_date TEXT NOT NULL DEFAULT '',
       customer_name TEXT NOT NULL,
       customer_phone TEXT,
       customer_email TEXT,
@@ -139,8 +143,12 @@ function initSchema(database: Database.Database) {
     );
   `);
 
-  // Migration for store column
+  // Migrations for new columns on existing databases
   try { database.exec("ALTER TABLE quotations ADD COLUMN store TEXT DEFAULT 'Whitefield';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN sales_person_name TEXT DEFAULT '';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN quotation_created_by TEXT DEFAULT '';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN reference_architect_name TEXT DEFAULT '';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN next_follow_up_date TEXT DEFAULT '';"); } catch(e) {}
 
   // Quotation Items Table
   database.exec(`
@@ -265,9 +273,20 @@ export function getNextQuotationNumber(): string {
   const database = getDb();
   const row = database.prepare('SELECT quotation_prefix, next_sequence FROM settings WHERE id = 1').get() as any;
   const prefix = row?.quotation_prefix || 'HE-2026-';
-  const seq = row?.next_sequence || 1;
-  const padded = String(seq).padStart(4, '0');
-  return `${prefix}${padded}`;
+  let seq = row?.next_sequence || 1;
+
+  // Ensure sequence never collides with an existing quotation_number
+  while (true) {
+    const candidate = `${prefix}${String(seq).padStart(4, '0')}`;
+    const exists = database.prepare('SELECT 1 FROM quotations WHERE quotation_number = ?').get(candidate);
+    if (!exists) {
+      if (seq !== (row?.next_sequence || 1)) {
+        database.prepare('UPDATE settings SET next_sequence = ? WHERE id = 1').run(seq);
+      }
+      return candidate;
+    }
+    seq += 1;
+  }
 }
 
 export function incrementQuotationSequence(): void {
@@ -376,18 +395,28 @@ export function saveCachedProduct(product: OfficialProduct): void {
 export function createQuotation(quotation: Quotation): Quotation {
   const database = getDb();
   const selectedStore = quotation.store || quotation.customer.store || 'Whitefield';
+  const salesPersonName = (quotation.salesPersonName ?? quotation.customer.salesPersonName ?? '').trim();
+  const quotationCreatedBy = (quotation.quotationCreatedBy ?? quotation.customer.quotationCreatedBy ?? '').trim();
+  const referenceArchitectName = (quotation.referenceArchitectName ?? quotation.customer.referenceArchitectName ?? '').trim();
+  const nextFollowUpDate = (quotation.nextFollowUpDate ?? quotation.customer.nextFollowUpDate ?? '').trim();
 
   const createTx = database.transaction(() => {
     database.prepare(`
       INSERT INTO quotations (
-        id, quotation_number, quotation_date, store, customer_name, customer_phone, customer_email, customer_address,
+        id, quotation_number, quotation_date, store,
+        sales_person_name, quotation_created_by, reference_architect_name, next_follow_up_date,
+        customer_name, customer_phone, customer_email, customer_address,
         total_qty, total_mrp, total_discount, grand_total, notes, bank_details, company_info, created_at, updated_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       quotation.id,
       quotation.quotationNumber,
       quotation.date,
       selectedStore,
+      salesPersonName,
+      quotationCreatedBy,
+      referenceArchitectName,
+      nextFollowUpDate,
       quotation.customer.name,
       quotation.customer.phone || '',
       quotation.customer.email || '',
@@ -440,15 +469,26 @@ export function createQuotation(quotation: Quotation): Quotation {
   });
 
   createTx();
-  return { ...quotation, store: selectedStore };
+  return {
+    ...quotation,
+    store: selectedStore,
+    salesPersonName,
+    quotationCreatedBy,
+    referenceArchitectName,
+    nextFollowUpDate,
+    customer: {
+      ...quotation.customer,
+      store: selectedStore,
+      salesPersonName,
+      quotationCreatedBy,
+      referenceArchitectName,
+      nextFollowUpDate,
+    },
+  };
 }
 
-export function getQuotationById(id: string): Quotation | null {
-  const database = getDb();
-  const row = database.prepare('SELECT * FROM quotations WHERE id = ?').get(id) as any;
-  if (!row) return null;
-
-  const itemRows = database.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY sl_no ASC').all(id) as any[];
+function mapRowToQuotation(database: Database.Database, row: any): Quotation {
+  const itemRows = database.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY sl_no ASC').all(row.id) as any[];
 
   const items: QuotationItem[] = itemRows.map((it) => {
     let specs: string[] = [];
@@ -478,18 +518,32 @@ export function getQuotationById(id: string): Quotation | null {
     };
   });
 
+  const store = row.store || 'Whitefield';
+  const salesPersonName = row.sales_person_name || '';
+  const quotationCreatedBy = row.quotation_created_by || '';
+  const referenceArchitectName = row.reference_architect_name || '';
+  const nextFollowUpDate = row.next_follow_up_date || '';
+
   return {
     id: row.id,
     quotationNumber: row.quotation_number,
     date: row.quotation_date,
-    store: row.store || 'Whitefield',
+    store,
+    salesPersonName,
+    quotationCreatedBy,
+    referenceArchitectName,
+    nextFollowUpDate,
     customer: {
       name: row.customer_name,
       phone: row.customer_phone || '',
       email: row.customer_email || '',
       address: row.customer_address || '',
       date: row.quotation_date,
-      store: row.store || 'Whitefield',
+      store,
+      salesPersonName,
+      quotationCreatedBy,
+      referenceArchitectName,
+      nextFollowUpDate,
     },
     items,
     totalQty: row.total_qty,
@@ -505,83 +559,55 @@ export function getQuotationById(id: string): Quotation | null {
   };
 }
 
-export function getAllQuotations(query?: string): Quotation[] {
+export function getQuotationById(id: string): Quotation | null {
   const database = getDb();
-  let sql = 'SELECT * FROM quotations ORDER BY created_at DESC';
-  let params: any[] = [];
+  const row = database.prepare('SELECT * FROM quotations WHERE id = ?').get(id) as any;
+  if (!row) return null;
+  return mapRowToQuotation(database, row);
+}
+
+export function getAllQuotations(query?: string, salesPerson?: string): Quotation[] {
+  const database = getDb();
+  const conditions: string[] = [];
+  const params: any[] = [];
+  let joinItems = false;
 
   if (query && query.trim()) {
     const q = `%${query.trim()}%`;
-    sql = `
-      SELECT DISTINCT q.* FROM quotations q
-      LEFT JOIN quotation_items qi ON q.id = qi.quotation_id
-      WHERE q.quotation_number LIKE ?
-         OR q.customer_name LIKE ?
-         OR q.store LIKE ?
-         OR qi.model LIKE ?
-         OR qi.product_name LIKE ?
-      ORDER BY q.created_at DESC
-    `;
-    params = [q, q, q, q, q];
+    joinItems = true;
+    conditions.push(`(
+      q.quotation_number LIKE ?
+      OR q.customer_name LIKE ?
+      OR q.store LIKE ?
+      OR q.sales_person_name LIKE ?
+      OR q.quotation_created_by LIKE ?
+      OR q.reference_architect_name LIKE ?
+      OR qi.model LIKE ?
+      OR qi.product_name LIKE ?
+    )`);
+    params.push(q, q, q, q, q, q, q, q);
   }
 
+  if (salesPerson !== undefined && salesPerson.trim() !== '') {
+    if (salesPerson === '__UNASSIGNED__') {
+      conditions.push(`(q.sales_person_name IS NULL OR TRIM(q.sales_person_name) = '')`);
+    } else {
+      conditions.push(`LOWER(TRIM(q.sales_person_name)) = LOWER(TRIM(?))`);
+      params.push(salesPerson);
+    }
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const sql = `
+    SELECT ${joinItems ? 'DISTINCT ' : ''}q.*
+    FROM quotations q
+    ${joinItems ? 'LEFT JOIN quotation_items qi ON q.id = qi.quotation_id' : ''}
+    ${whereClause}
+    ORDER BY q.created_at DESC
+  `;
+
   const rows = database.prepare(sql).all(...params) as any[];
-
-  return rows.map((row) => {
-    const itemRows = database.prepare('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY sl_no ASC').all(row.id) as any[];
-    const items: QuotationItem[] = itemRows.map((it) => {
-      let specs: string[] = [];
-      try {
-        specs = JSON.parse(it.specifications || '[]');
-      } catch (e) {}
-      return {
-        id: it.id,
-        slNo: it.sl_no,
-        brand: it.brand as any,
-        category: it.category,
-        model: it.model,
-        productName: it.product_name,
-        imageUrl: it.image_url,
-        specifications: specs,
-        qty: it.qty,
-        mrp: it.mrp,
-        discountType: it.discount_type as any,
-        discountValue: it.discount_value,
-        discountAmount: it.discount_amount,
-        bestPrice: it.best_price,
-        totalPrice: it.total_price,
-        isManualOverride: it.is_manual_override === 1,
-        officialUrl: it.official_url,
-        isManualEntry: it.is_manual_entry === 1,
-      };
-    });
-
-    return {
-      id: row.id,
-      quotationNumber: row.quotation_number,
-      date: row.quotation_date,
-      store: row.store || 'Whitefield',
-      customer: {
-        name: row.customer_name,
-        phone: row.customer_phone || '',
-        email: row.customer_email || '',
-        address: row.customer_address || '',
-        date: row.quotation_date,
-        store: row.store || 'Whitefield',
-      },
-      items,
-      totalQty: row.total_qty,
-      totalMrp: row.total_mrp,
-      totalDiscount: row.total_discount,
-      grandTotal: row.grand_total,
-      notes: JSON.parse(row.notes || '[]'),
-      bankDetails: JSON.parse(row.bank_details || '{}'),
-      companyInfo: JSON.parse(row.company_info || '{}'),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      status: row.status,
-    };
-  });
+  return rows.map((row) => mapRowToQuotation(database, row));
 }
 
 export function duplicateQuotation(id: string): Quotation | null {
@@ -599,10 +625,18 @@ export function duplicateQuotation(id: string): Quotation | null {
     quotationNumber: newQuotationNumber,
     date: dateStr,
     store: original.store || 'Whitefield',
+    salesPersonName: original.salesPersonName || '',
+    quotationCreatedBy: original.quotationCreatedBy || '',
+    referenceArchitectName: original.referenceArchitectName || '',
+    nextFollowUpDate: original.nextFollowUpDate || '',
     customer: {
       ...original.customer,
       date: dateStr,
       store: original.store || 'Whitefield',
+      salesPersonName: original.salesPersonName || '',
+      quotationCreatedBy: original.quotationCreatedBy || '',
+      referenceArchitectName: original.referenceArchitectName || '',
+      nextFollowUpDate: original.nextFollowUpDate || '',
     },
     items: original.items.map((it) => ({
       ...it,

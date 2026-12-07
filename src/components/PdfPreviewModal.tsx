@@ -5,6 +5,7 @@ import { X, Printer, Download, Image as ImageIcon } from 'lucide-react';
 import { CustomerDetails, DealershipSettings, QuotationItem } from '@/lib/types';
 import { calculateQuotationTotals } from '@/lib/utils/calculations';
 import { formatINR, numberToWordsINR } from '@/lib/utils/currency';
+import { formatFollowUpDate } from '@/lib/utils/filename';
 
 interface PdfPreviewModalProps {
   isOpen: boolean;
@@ -29,6 +30,10 @@ export default function PdfPreviewModal({
 
   const totals = calculateQuotationTotals(items);
   const storeName = (customer.store || 'Whitefield').toUpperCase();
+  const salesPersonName = (customer.salesPersonName || '').trim();
+  const quotationCreatedBy = (customer.quotationCreatedBy || '').trim();
+  const referenceArchitectName = (customer.referenceArchitectName || '').trim();
+  const nextFollowUpDate = formatFollowUpDate(customer.nextFollowUpDate);
 
   const handlePrint = () => {
     window.print();
@@ -98,8 +103,20 @@ export default function PdfPreviewModal({
               </div>
 
               {/* Customer & Quotation Info Card */}
-              <div className="mt-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between">
+              <div className="mt-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-md flex items-start justify-between gap-4">
                 <div>
+                  {salesPersonName && (
+                    <div className="text-[9px] text-slate-600 mb-0.5">
+                      <span className="font-semibold text-slate-500">Sales Person:</span>{' '}
+                      <strong className="text-slate-900">{salesPersonName}</strong>
+                    </div>
+                  )}
+                  {quotationCreatedBy && (
+                    <div className="text-[9px] text-slate-600 mb-1">
+                      <span className="font-semibold text-slate-500">Quotation Created By:</span>{' '}
+                      <strong className="text-slate-900">{quotationCreatedBy}</strong>
+                    </div>
+                  )}
                   <div className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">
                     QUOTATION TO:
                   </div>
@@ -123,6 +140,16 @@ export default function PdfPreviewModal({
                   <div className="text-[9.5px] text-slate-600 mt-0.5">
                     Date: <span className="font-semibold text-slate-900">{customer.date || new Date().toLocaleDateString('en-GB')}</span>
                   </div>
+                  {referenceArchitectName && (
+                    <div className="text-[9px] text-slate-600 mt-0.5">
+                      Ref. Architect: <span className="font-semibold text-slate-900">{referenceArchitectName}</span>
+                    </div>
+                  )}
+                  {nextFollowUpDate && (
+                    <div className="text-[9px] text-slate-600 mt-0.5">
+                      Next Follow-up: <span className="font-semibold text-slate-900">{nextFollowUpDate}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

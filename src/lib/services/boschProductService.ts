@@ -143,19 +143,17 @@ function parseBoschHtml(html: string, requestedModel: string, officialUrl: strin
     specs.push(...extractSpecsFromHtml(html));
   }
 
-  // Extract Price (MRP)
-  let mrp: number | null = null;
-  if (productJson.offers) {
+  // Extract Official MRP ONLY (prefer explicit MRP label in HTML over offers.price which may be an online discounted price)
+  let mrp: number | null = extractPriceFromHtml(html);
+  if (!mrp && productJson.offers) {
     const offer = Array.isArray(productJson.offers) ? productJson.offers[0] : productJson.offers;
-    if (offer && offer.price) {
-      const parsedPrice = parseFloat(offer.price);
+    const rawOfferPrice = offer?.highPrice || offer?.price;
+    if (rawOfferPrice) {
+      const parsedPrice = parseFloat(rawOfferPrice);
       if (!isNaN(parsedPrice) && parsedPrice > 0) {
         mrp = parsedPrice;
       }
     }
-  }
-  if (!mrp) {
-    mrp = extractPriceFromHtml(html);
   }
 
   return {
@@ -210,12 +208,14 @@ function extractSpecsFromHtml(html: string): string[] {
 }
 
 function extractPriceFromHtml(html: string): number | null {
-  const priceRegex = /(?:₹|Rs\.?|INR)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{2})?|[0-9]+)/i;
-  const match = html.match(priceRegex);
+  const plainText = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  // Strictly match explicit MRP / Maximum Retail Price labels so discounted selling prices or EMIs are never treated as MRP
+  const mrpRegex = /(?:M\.?R\.?P\.?|Maximum Retail Price)\s*[:\-]?\s*(?:incl\.?\s*of\s*all\s*taxes)?\s*[:\-]?\s*(?:₹|Rs\.?|INR)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+)/i;
+  const match = plainText.match(mrpRegex);
   if (match) {
     const clean = match[1].replace(/,/g, '');
     const num = parseFloat(clean);
-    if (!isNaN(num) && num > 1000) {
+    if (!isNaN(num) && num > 100) {
       return num;
     }
   }

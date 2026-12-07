@@ -63,6 +63,10 @@ export interface CustomerDetails {
   address: string;
   date: string;
   store?: string;
+  salesPersonName?: string;
+  quotationCreatedBy?: string;
+  referenceArchitectName?: string;
+  nextFollowUpDate?: string;
 }
 
 export interface DealershipSettings {
@@ -91,6 +95,10 @@ export interface Quotation {
   quotationNumber: string;
   date: string;
   store: string;
+  salesPersonName?: string;
+  quotationCreatedBy?: string;
+  referenceArchitectName?: string;
+  nextFollowUpDate?: string;
   customer: CustomerDetails;
   items: QuotationItem[];
   totalQty: number;

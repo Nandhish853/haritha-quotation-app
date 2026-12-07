@@ -9,6 +9,7 @@ import QuotationSummary from '@/components/QuotationSummary';
 import ManualProductModal from '@/components/ManualProductModal';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import { CustomerDetails, DealershipSettings, Quotation, QuotationItem } from '@/lib/types';
+import { buildQuotationPdfFilename } from '@/lib/utils/filename';
 import { CheckCircle2, AlertCircle, Download } from 'lucide-react';
 
 export default function Home() {
@@ -19,6 +20,10 @@ export default function Home() {
     address: '',
     date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
     store: '', // Required store selection
+    salesPersonName: '',
+    quotationCreatedBy: '',
+    referenceArchitectName: '',
+    nextFollowUpDate: '',
   });
 
   const [items, setItems] = useState<QuotationItem[]>([]);
@@ -53,8 +58,14 @@ export default function Home() {
     }
   };
 
+  const handleCustomerChange = (updated: CustomerDetails) => {
+    setCustomer(updated);
+    setLastSavedQuotation(null);
+  };
+
   const handleAddProduct = (item: QuotationItem) => {
     setItems((prev) => [...prev, { ...item, slNo: prev.length + 1 }]);
+    setLastSavedQuotation(null);
     setAlertMsg({ type: 'success', text: `Added ${item.brand} ${item.model} to quotation.` });
     setTimeout(() => setAlertMsg(null), 4000);
   };
@@ -65,6 +76,7 @@ export default function Home() {
       copy[index] = updated;
       return copy;
     });
+    setLastSavedQuotation(null);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -72,6 +84,7 @@ export default function Home() {
       const filtered = prev.filter((_, i) => i !== index);
       return filtered.map((it, idx) => ({ ...it, slNo: idx + 1 }));
     });
+    setLastSavedQuotation(null);
   };
 
   const handleClearAll = () => {
@@ -89,6 +102,14 @@ export default function Home() {
   const handleGenerateQuotation = async () => {
     if (!customer.store || !customer.store.trim()) {
       alert('Please select a store before generating the quotation.');
+      return;
+    }
+    if (!customer.salesPersonName || !customer.salesPersonName.trim()) {
+      alert('Please enter the Sales Person Name.');
+      return;
+    }
+    if (!customer.quotationCreatedBy || !customer.quotationCreatedBy.trim()) {
+      alert('Please enter Quotation Created By (staff/employee name).');
       return;
     }
     if (!customer.name || !customer.name.trim()) {
@@ -110,6 +131,10 @@ export default function Home() {
         body: JSON.stringify({
           customer,
           store: customer.store,
+          salesPersonName: customer.salesPersonName,
+          quotationCreatedBy: customer.quotationCreatedBy,
+          referenceArchitectName: customer.referenceArchitectName || '',
+          nextFollowUpDate: customer.nextFollowUpDate || '',
           items,
           notes: settings?.defaultNotes,
         }),
@@ -175,6 +200,7 @@ export default function Home() {
             {lastSavedQuotation && (
               <a
                 href={`/api/quotations/${lastSavedQuotation.id}/pdf`}
+                download={buildQuotationPdfFilename(lastSavedQuotation)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold flex items-center space-x-1 transition-colors"
@@ -189,7 +215,7 @@ export default function Home() {
         {/* 1. Customer & Store Information Card */}
         <CustomerForm
           customer={customer}
-          onChange={setCustomer}
+          onChange={handleCustomerChange}
           quotationNumber={quotationNumber}
         />
 

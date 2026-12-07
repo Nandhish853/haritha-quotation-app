@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Navigation from '@/components/Navigation';
 import { Quotation } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
-import { Search, Download, Copy, Trash2, Eye, Calendar, User, FileText, Loader2, ArrowLeft } from 'lucide-react';
+import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
+import { Search, Download, Copy, Trash2, FileText, Loader2, FolderOpen } from 'lucide-react';
 import Link from 'next/link';
 
 export default function QuotationHistoryPage() {
@@ -89,12 +90,21 @@ export default function QuotationHistoryPage() {
                 View, duplicate, re-print, and manage all prepared customer quotations.
               </p>
             </div>
-            <Link
-              href="/"
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-bold transition-colors self-start sm:self-auto shadow-sm"
-            >
-              <span>+ Create New Quotation</span>
-            </Link>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <Link
+                href="/sales-history"
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-semibold transition-colors shadow-sm"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-red-400" />
+                <span>Sales Person Folders</span>
+              </Link>
+              <Link
+                href="/"
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-bold transition-colors shadow-sm"
+              >
+                <span>+ Create New Quotation</span>
+              </Link>
+            </div>
           </div>
 
           {/* Search Form */}
@@ -107,7 +117,7 @@ export default function QuotationHistoryPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by customer name, quotation number (e.g. HE-2026-0001), or model..."
+                placeholder="Search by customer name, salesperson, quotation number (e.g. HE-2026-0001), or model..."
                 className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 text-slate-900"
               />
             </div>
@@ -160,16 +170,19 @@ export default function QuotationHistoryPage() {
                   <tr className="bg-slate-900 text-white font-semibold text-[11px] uppercase tracking-wider">
                     <th className="py-3 px-3 w-28">Quotation No</th>
                     <th className="py-3 px-3 w-24">Date</th>
-                    <th className="py-3 px-3 min-w-[140px]">Store</th>
+                    <th className="py-3 px-3 min-w-[110px]">Store</th>
+                    <th className="py-3 px-3 min-w-[140px]">Sales Person</th>
                     <th className="py-3 px-3 min-w-[160px]">Customer</th>
-                    <th className="py-3 px-3 min-w-[200px]">Appliances</th>
+                    <th className="py-3 px-3 min-w-[180px]">Appliances</th>
                     <th className="py-3 px-3 text-right w-24">Total MRP</th>
                     <th className="py-3 px-3 text-right w-28">Grand Total</th>
                     <th className="py-3 px-3 text-center w-36">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {quotations.map((q) => (
+                  {quotations.map((q) => {
+                    const followUp = formatFollowUpDate(q.nextFollowUpDate);
+                    return (
                     <tr key={q.id} className="hover:bg-slate-50/80 transition-colors">
                       {/* Quotation No */}
                       <td className="py-3 px-3 font-mono font-bold text-red-600 text-xs">
@@ -178,7 +191,12 @@ export default function QuotationHistoryPage() {
 
                       {/* Date */}
                       <td className="py-3 px-3 text-slate-600 font-medium whitespace-nowrap">
-                        {q.date}
+                        <div>{q.date}</div>
+                        {followUp && (
+                          <div className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                            Follow-up: {followUp}
+                          </div>
+                        )}
                       </td>
 
                       {/* Store */}
@@ -188,11 +206,24 @@ export default function QuotationHistoryPage() {
                         </span>
                       </td>
 
+                      {/* Sales Person & Created By */}
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">
+                          {q.salesPersonName || <span className="text-slate-400 font-normal">—</span>}
+                        </div>
+                        {q.quotationCreatedBy && (
+                          <div className="text-[10px] text-slate-500">By: {q.quotationCreatedBy}</div>
+                        )}
+                      </td>
+
                       {/* Customer */}
                       <td className="py-3 px-3">
                         <div className="font-bold text-slate-900">{q.customer.name}</div>
                         {q.customer.phone && (
                           <div className="text-[11px] text-slate-500">{q.customer.phone}</div>
+                        )}
+                        {q.referenceArchitectName && (
+                          <div className="text-[10px] text-slate-500">Arch: {q.referenceArchitectName}</div>
                         )}
                       </td>
 
@@ -222,6 +253,7 @@ export default function QuotationHistoryPage() {
                           {/* Download PDF */}
                           <a
                             href={`/api/quotations/${q.id}/pdf`}
+                            download={buildQuotationPdfFilename(q)}
                             target="_blank"
                             rel="noreferrer"
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition-colors"
@@ -254,7 +286,8 @@ export default function QuotationHistoryPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>

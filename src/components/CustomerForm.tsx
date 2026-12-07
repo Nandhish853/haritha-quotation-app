@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { User, Phone, MapPin, Calendar, Building2 } from 'lucide-react';
+import { User, Phone, MapPin, Calendar, Building2, Briefcase, UserCheck, Compass, CalendarClock } from 'lucide-react';
 import { CustomerDetails, HARITHA_STORES } from '@/lib/types';
 
 interface CustomerFormProps {
@@ -34,7 +34,7 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Store Selection (Required) */}
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -61,6 +61,46 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        {/* Sales Person Name (Before Customer Name) */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Sales Person Name <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <Briefcase className="w-3.5 h-3.5" />
+            </div>
+            <input
+              type="text"
+              placeholder="e.g. Nandish"
+              value={customer.salesPersonName || ''}
+              onChange={(e) => handleChange('salesPersonName', e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 font-medium text-slate-900"
+              required
+            />
+          </div>
+        </div>
+
+        {/* Quotation Created By (After Sales Person Name, Before Customer Name) */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Quotation Created By <span className="text-red-500">*</span>
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <UserCheck className="w-3.5 h-3.5" />
+            </div>
+            <input
+              type="text"
+              placeholder="e.g. Staff / Employee Name"
+              value={customer.quotationCreatedBy || ''}
+              onChange={(e) => handleChange('quotationCreatedBy', e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 font-medium text-slate-900"
+              required
+            />
           </div>
         </div>
 
@@ -130,6 +170,43 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
               placeholder="e.g. Whitefield"
               value={customer.address}
               onChange={(e) => handleChange('address', e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 text-slate-900"
+            />
+          </div>
+        </div>
+
+        {/* Reference Architect Name (Optional) */}
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Reference Architect Name <span className="text-slate-400 font-normal">(Optional)</span>
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <Compass className="w-3.5 h-3.5" />
+            </div>
+            <input
+              type="text"
+              placeholder="e.g. Studio Design"
+              value={customer.referenceArchitectName || ''}
+              onChange={(e) => handleChange('referenceArchitectName', e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 text-slate-900"
+            />
+          </div>
+        </div>
+
+        {/* Next Follow-up Date (Optional) */}
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Next Follow-up Date <span className="text-slate-400 font-normal">(Optional)</span>
+          </label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+              <CalendarClock className="w-3.5 h-3.5" />
+            </div>
+            <input
+              type="date"
+              value={customer.nextFollowUpDate || ''}
+              onChange={(e) => handleChange('nextFollowUpDate', e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 text-slate-900"
             />
           </div>

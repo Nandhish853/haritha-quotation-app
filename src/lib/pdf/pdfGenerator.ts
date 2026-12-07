@@ -5,7 +5,25 @@ import autoTable from 'jspdf-autotable';
 import sharp from 'sharp';
 import { Quotation } from '../types';
 import { formatINR, numberToWordsINR } from '../utils/currency';
+import { formatFollowUpDate } from '../utils/filename';
 import { NOTO_SANS_REGULAR_B64, NOTO_SANS_BOLD_B64 } from '../fonts/notoSansBase64';
+
+interface EmbeddedImageData {
+  htmlDataUrl: string;
+  pdfDataUrl: string;
+  pdfFormat: 'PNG' | 'JPEG';
+  width: number;
+  height: number;
+}
+
+function escapeHtml(text: string): string {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function findChromePath(): string | null {
   const paths = [
@@ -23,27 +41,75 @@ function findChromePath(): string | null {
 }
 
 /**
- * Robust image fetcher that downloads WebP/JPEG/PNG and converts to base64 PNG Data URL
+ * High-quality image fetcher that preserves full official resolution and original aspect ratio.
+ * - Preserves original JPEG / PNG bytes without recompression or downscaling.
+ * - For WebP/AVIF, serves native WebP to Chromium HTML and converts at full resolution to lossless PNG
+ *   (or 4:4:4 quality-95 JPEG only when multi-item PDF payload size requires staying under serverless limits).
  */
-async function getBase64Image(url?: string | null): Promise<string | null> {
+async function fetchHighQualityImage(url?: string | null, itemCount: number = 1): Promise<EmbeddedImageData | null> {
   if (!url) return null;
   try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        'Referer': 'https://www.bosch-home.in/',
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const arrayBuffer = await res.arrayBuffer();
-    const rawBuffer = Buffer.from(arrayBuffer);
-    const pngBuffer = await sharp(rawBuffer)
-      .resize({ width: 300, height: 300, fit: 'inside' })
-      .png()
-      .toBuffer();
-    return `data:image/png;base64,${pngBuffer.toString('base64')}`;
+    let rawBuffer: Buffer;
+    if (url.startsWith('data:image/')) {
+      const commaIdx = url.indexOf(',');
+      if (commaIdx === -1) return null;
+      rawBuffer = Buffer.from(url.slice(commaIdx + 1), 'base64');
+    } else {
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+          'Referer': 'https://www.bosch-home.in/',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return null;
+      const arrayBuffer = await res.arrayBuffer();
+      rawBuffer = Buffer.from(arrayBuffer);
+    }
+
+    const meta = await sharp(rawBuffer).metadata();
+    const width = meta.width || 1000;
+    const height = meta.height || 1000;
+    const fmt = (meta.format || '').toLowerCase();
+
+    if (fmt === 'jpeg' || fmt === 'jpg') {
+      const b64 = `data:image/jpeg;base64,${rawBuffer.toString('base64')}`;
+      return { htmlDataUrl: b64, pdfDataUrl: b64, pdfFormat: 'JPEG', width, height };
+    }
+
+    if (fmt === 'png') {
+      const b64 = `data:image/png;base64,${rawBuffer.toString('base64')}`;
+      return { htmlDataUrl: b64, pdfDataUrl: b64, pdfFormat: 'PNG', width, height };
+    }
+
+    const htmlDataUrl = fmt === 'webp'
+      ? `data:image/webp;base64,${rawBuffer.toString('base64')}`
+      : `data:image/png;base64,${(await sharp(rawBuffer).png({ compressionLevel: 9 }).toBuffer()).toString('base64')}`;
+
+    // Convert at FULL original resolution (no resize/downscale)
+    const pngBuffer = await sharp(rawBuffer).png({ compressionLevel: 9 }).toBuffer();
+    if (itemCount > 3 && pngBuffer.length > 750_000) {
+      const hqJpegBuffer = await sharp(rawBuffer)
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 95, chromaSubsampling: '4:4:4', mozjpeg: true })
+        .toBuffer();
+      return {
+        htmlDataUrl,
+        pdfDataUrl: `data:image/jpeg;base64,${hqJpegBuffer.toString('base64')}`,
+        pdfFormat: 'JPEG',
+        width,
+        height,
+      };
+    }
+
+    return {
+      htmlDataUrl,
+      pdfDataUrl: `data:image/png;base64,${pngBuffer.toString('base64')}`,
+      pdfFormat: 'PNG',
+      width,
+      height,
+    };
   } catch (e) {
     console.warn(`Failed to fetch image ${url}:`, e);
     return null;
@@ -62,43 +128,48 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
   const customer = quotation.customer;
   const bank = quotation.bankDetails;
   const storeName = (quotation.store || customer.store || 'Whitefield').toUpperCase();
+  const salesPersonName = (quotation.salesPersonName ?? customer.salesPersonName ?? '').trim();
+  const quotationCreatedBy = (quotation.quotationCreatedBy ?? customer.quotationCreatedBy ?? '').trim();
+  const referenceArchitectName = (quotation.referenceArchitectName ?? customer.referenceArchitectName ?? '').trim();
+  const rawFollowUpDate = (quotation.nextFollowUpDate ?? customer.nextFollowUpDate ?? '').trim();
+  const nextFollowUpDate = formatFollowUpDate(rawFollowUpDate);
 
-  // Pre-fetch all images to inline base64
-  const base64Images = await Promise.all(
+  // Pre-fetch all images at full official resolution
+  const embeddedImages = await Promise.all(
     quotation.items.map(async (item) => {
       if (item.imageUrl) {
-        return await getBase64Image(item.imageUrl);
+        return await fetchHighQualityImage(item.imageUrl, quotation.items.length);
       }
       return null;
     })
   );
 
   const rowsHtml = quotation.items.map((item, idx) => {
-    const imgData = base64Images[idx];
+    const imgData = embeddedImages[idx];
 
     const specsHtml = Array.isArray(item.specifications) && item.specifications.length > 0
       ? `<ul class="specs-list">
-          ${item.specifications.slice(0, 4).map(s => `<li>${s}</li>`).join('')}
+          ${item.specifications.slice(0, 4).map(s => `<li>${escapeHtml(s)}</li>`).join('')}
         </ul>`
       : '';
 
     const imageHtml = imgData
       ? `<div class="img-box">
-          <img src="${imgData}" alt="${item.model}" class="prod-img" />
+          <img src="${imgData.htmlDataUrl}" alt="${escapeHtml(item.model)}" class="prod-img" />
         </div>`
       : `<div class="no-img-box">No Photo</div>`;
 
-    const brandBadge = `<span class="brand-badge">${item.brand}</span>`;
+    const brandBadge = `<span class="brand-badge">${escapeHtml(item.brand)}</span>`;
 
     return `
       <tr class="item-row ${idx % 2 === 1 ? 'even-row' : ''}">
         <td class="col-sl">${idx + 1}</td>
         <td class="col-brand">${brandBadge}</td>
-        <td class="col-cat">${item.category}</td>
-        <td class="col-model">${item.model}</td>
+        <td class="col-cat">${escapeHtml(item.category)}</td>
+        <td class="col-model">${escapeHtml(item.model)}</td>
         <td class="col-img">${imageHtml}</td>
         <td class="col-desc">
-          <div class="prod-title">${item.productName}</div>
+          <div class="prod-title">${escapeHtml(item.productName)}</div>
           ${specsHtml}
         </td>
         <td class="col-qty">${item.qty}</td>
@@ -458,24 +529,36 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
 
       <!-- Customer & Metadata Card -->
       <div class="metadata-card">
-        <div class="meta-col">
+        <div class="meta-col" style="max-width: 58%;">
+          ${salesPersonName ? `<div class="meta-sub" style="margin-top: 0; margin-bottom: 1.5px;"><span style="color: #64748b; font-weight: 700;">Sales Person:</span> <strong style="color: #0f172a;">${escapeHtml(salesPersonName)}</strong></div>` : ''}
+          ${quotationCreatedBy ? `<div class="meta-sub" style="margin-top: 0; margin-bottom: 3px;"><span style="color: #64748b; font-weight: 700;">Quotation Created By:</span> <strong style="color: #0f172a;">${escapeHtml(quotationCreatedBy)}</strong></div>` : ''}
           <span class="meta-label">QUOTATION TO:</span>
-          <span class="meta-value-bold">${customer.name || 'Valued Customer'}</span>
+          <span class="meta-value-bold">${escapeHtml(customer.name || 'Valued Customer')}</span>
           ${(customer.phone || customer.email || customer.address)
-            ? `<span class="meta-sub">${[customer.phone, customer.email, customer.address].filter(Boolean).join(' &nbsp;•&nbsp; ')}</span>`
+            ? `<span class="meta-sub">${[customer.phone, customer.email, customer.address].filter(Boolean).map(escapeHtml).join(' &nbsp;•&nbsp; ')}</span>`
             : ''
           }
         </div>
-        <div class="meta-col" style="text-align: right;">
+        <div class="meta-col" style="text-align: right; max-width: 40%;">
           <span class="meta-label">QUOTATION DETAILS:</span>
           <div class="meta-detail-row">
             <span style="color: #64748b; font-weight: 600;">Quotation No:</span>
-            <span style="font-family: 'Courier New', monospace; font-weight: 800; color: #e11d48; font-size: 10px;">${quotation.quotationNumber}</span>
+            <span style="font-family: 'Courier New', monospace; font-weight: 800; color: #e11d48; font-size: 10px;">${escapeHtml(quotation.quotationNumber)}</span>
           </div>
           <div class="meta-detail-row">
             <span style="color: #64748b; font-weight: 600;">Date:</span>
-            <span style="font-weight: 700; color: #0f172a; font-size: 9px;">${quotation.date}</span>
+            <span style="font-weight: 700; color: #0f172a; font-size: 9px;">${escapeHtml(quotation.date)}</span>
           </div>
+          ${referenceArchitectName ? `
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Ref. Architect:</span>
+            <span style="font-weight: 700; color: #0f172a; font-size: 8.5px;">${escapeHtml(referenceArchitectName)}</span>
+          </div>` : ''}
+          ${nextFollowUpDate ? `
+          <div class="meta-detail-row">
+            <span style="color: #64748b; font-weight: 600;">Next Follow-up:</span>
+            <span style="font-weight: 700; color: #0f172a; font-size: 8.5px;">${escapeHtml(nextFollowUpDate)}</span>
+          </div>` : ''}
         </div>
       </div>
 
@@ -623,7 +706,7 @@ export async function generateQuotationPdf(quotation: Quotation): Promise<Buffer
  * Pure JavaScript jsPDF Vector Engine for Serverless Deployments.
  * Precision-aligned to 194mm printable width on A4 with embedded Unicode NotoSans font.
  */
-async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
+export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -647,6 +730,11 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   const contentWidth = pageWidth - margin * 2; // 194mm
 
   const storeName = (quotation.store || quotation.customer.store || 'Whitefield').toUpperCase();
+  const salesPersonName = (quotation.salesPersonName ?? quotation.customer.salesPersonName ?? '').trim();
+  const quotationCreatedBy = (quotation.quotationCreatedBy ?? quotation.customer.quotationCreatedBy ?? '').trim();
+  const referenceArchitectName = (quotation.referenceArchitectName ?? quotation.customer.referenceArchitectName ?? '').trim();
+  const rawFollowUpDate = (quotation.nextFollowUpDate ?? quotation.customer.nextFollowUpDate ?? '').trim();
+  const nextFollowUpDate = formatFollowUpDate(rawFollowUpDate);
 
   // 1. Header (HARITHA ENTERPRISES & Store)
   doc.setFillColor(15, 23, 42); // #0f172a
@@ -672,60 +760,123 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.setFontSize(8);
   doc.text('QUOTATION', pageWidth - margin - 18, margin + 8.5, { align: 'center' });
 
-  // 2. Metadata Card
+  // 2. Metadata Card (Dynamic Height to Fit Optional & New Fields Cleanly)
   const metaY = margin + 17;
+  const leftX = margin + 3;
+  const leftMaxW = 108;
+  const rightEdge = pageWidth - margin - 3;
+
+  doc.setFont('NotoSans', 'normal');
+  doc.setFontSize(7.5);
+  const custLine = [quotation.customer.phone, quotation.customer.email, quotation.customer.address].filter(Boolean).join(' • ');
+  const wrappedCustLines: string[] = custLine ? doc.splitTextToSize(custLine, leftMaxW) : [];
+
+  // Calculate required height for Left and Right columns
+  let leftHeight = 3; // top padding
+  if (salesPersonName) leftHeight += 3.6;
+  if (quotationCreatedBy) leftHeight += 3.6;
+  leftHeight += 3.2; // QUOTATION TO:
+  leftHeight += 4.2; // Customer Name
+  if (wrappedCustLines.length > 0) leftHeight += wrappedCustLines.length * 3.2;
+  leftHeight += 2.2; // bottom padding
+
+  let rightHeight = 3; // top padding
+  rightHeight += 3.4; // QUOTATION DETAILS:
+  rightHeight += 3.8; // Quotation No
+  rightHeight += 3.6; // Date
+  if (referenceArchitectName) rightHeight += 3.6;
+  if (nextFollowUpDate) rightHeight += 3.6;
+  rightHeight += 2.2; // bottom padding
+
+  const metaBoxHeight = Math.max(15, leftHeight, rightHeight);
+
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(margin, metaY, contentWidth, 14, 1, 1, 'FD');
+  doc.roundedRect(margin, metaY, contentWidth, metaBoxHeight, 1, 1, 'FD');
+
+  // Render Left Column
+  let curLeftY = metaY + 4;
+  if (salesPersonName) {
+    doc.setFont('NotoSans', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Sales Person:', leftX, curLeftY);
+    const labelW = doc.getTextWidth('Sales Person: ');
+    doc.setFont('NotoSans', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(salesPersonName, leftX + labelW, curLeftY);
+    curLeftY += 3.6;
+  }
+
+  if (quotationCreatedBy) {
+    doc.setFont('NotoSans', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Created By:', leftX, curLeftY);
+    const labelW = doc.getTextWidth('Created By: ');
+    doc.setFont('NotoSans', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(quotationCreatedBy, leftX + labelW, curLeftY);
+    curLeftY += 3.6;
+  }
 
   doc.setTextColor(100, 116, 139);
   doc.setFontSize(7);
   doc.setFont('NotoSans', 'bold');
-  doc.text('QUOTATION TO:', margin + 3, metaY + 4);
+  doc.text('QUOTATION TO:', leftX, curLeftY);
+  curLeftY += 3.8;
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(9.5);
-  doc.text(quotation.customer.name || 'Valued Customer', margin + 3, metaY + 8);
+  doc.setFont('NotoSans', 'bold');
+  doc.text(quotation.customer.name || 'Valued Customer', leftX, curLeftY);
+  curLeftY += 3.6;
 
-  doc.setTextColor(71, 85, 105);
-  doc.setFontSize(7.5);
-  doc.setFont('NotoSans', 'normal');
-  const custLine = [quotation.customer.phone, quotation.customer.email, quotation.customer.address].filter(Boolean).join(' • ');
-  if (custLine) {
-    doc.text(custLine, margin + 3, metaY + 11.8);
+  if (wrappedCustLines.length > 0) {
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(7.3);
+    doc.setFont('NotoSans', 'normal');
+    doc.text(wrappedCustLines, leftX, curLeftY);
   }
 
-  const rX = pageWidth - margin - 52;
+  // Render Right Column (Right-aligned values to prevent overflow)
+  let curRightY = metaY + 4;
   doc.setTextColor(100, 116, 139);
   doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7);
-  doc.text('QUOTATION DETAILS:', rX, metaY + 4);
+  doc.text('QUOTATION DETAILS:', rightEdge, curRightY, { align: 'right' });
+  curRightY += 3.8;
 
-  doc.setTextColor(71, 85, 105);
-  doc.setFont('NotoSans', 'normal');
-  doc.setFontSize(7.5);
-  doc.text('Quotation No:', rX, metaY + 8);
-  doc.setTextColor(225, 29, 72);
-  doc.setFont('NotoSans', 'bold');
-  doc.setFontSize(8.5);
-  doc.text(quotation.quotationNumber, rX + 22, metaY + 8);
+  const drawRightRow = (label: string, value: string, valueColor: [number, number, number], valueSize: number) => {
+    doc.setFont('NotoSans', 'bold');
+    doc.setFontSize(valueSize);
+    doc.setTextColor(...valueColor);
+    const valW = doc.getTextWidth(value);
+    doc.text(value, rightEdge, curRightY, { align: 'right' });
 
-  doc.setTextColor(71, 85, 105);
-  doc.setFont('NotoSans', 'normal');
-  doc.setFontSize(7.5);
-  doc.text('Date:', rX, metaY + 11.8);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('NotoSans', 'bold');
-  doc.setFontSize(8);
-  doc.text(quotation.date, rX + 22, metaY + 11.8);
+    doc.setFont('NotoSans', 'normal');
+    doc.setFontSize(7.3);
+    doc.setTextColor(71, 85, 105);
+    doc.text(label, rightEdge - valW - 1.5, curRightY, { align: 'right' });
+    curRightY += 3.6;
+  };
 
-  // Preload images
-  const imagesMap: { [key: number]: string } = {};
+  drawRightRow('Quotation No:', quotation.quotationNumber, [225, 29, 72], 8.5);
+  drawRightRow('Date:', quotation.date, [15, 23, 42], 8);
+  if (referenceArchitectName) {
+    drawRightRow('Ref. Architect:', referenceArchitectName, [15, 23, 42], 7.5);
+  }
+  if (nextFollowUpDate) {
+    drawRightRow('Next Follow-up:', nextFollowUpDate, [15, 23, 42], 7.5);
+  }
+
+  // Preload full-resolution images
+  const imagesMap: { [key: number]: EmbeddedImageData } = {};
   await Promise.all(
     quotation.items.map(async (item, idx) => {
       if (item.imageUrl) {
-        const base64 = await getBase64Image(item.imageUrl);
-        if (base64) imagesMap[idx] = base64;
+        const imgData = await fetchHighQualityImage(item.imageUrl, quotation.items.length);
+        if (imgData) imagesMap[idx] = imgData;
       }
     })
   );
@@ -753,8 +904,8 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   // Precise Column Widths summing to exactly 194mm (100% of usable width):
   // SL (10) + BRAND (18) + CAT (20) + MODEL (23) + IMG (21) + SPEC (44) + QTY (10) + MRP (16) + BEST PRICE (16) + TOTAL (16) = 194mm
   autoTable(doc, {
-    startY: metaY + 16,
-    margin: { left: margin, right: margin, bottom: 45 },
+    startY: metaY + metaBoxHeight + 2,
+    margin: { left: margin, right: margin, bottom: 14 },
     head: [[
       'SL.', 'BRAND', 'CATEGORY', 'MODEL', 'IMAGE', 'PRODUCT & SPECIFICATIONS', 'QTY', 'MRP (₹)', 'BEST PRICE (₹)', 'TOTAL (₹)'
     ]],
@@ -796,13 +947,23 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
     },
     didDrawCell: (data) => {
       if (data.section === 'body' && data.column.index === 4) {
-        const imgBase64 = imagesMap[data.row.index];
-        if (imgBase64) {
+        const imgInfo = imagesMap[data.row.index];
+        if (imgInfo) {
           try {
-            const size = Math.min(data.cell.width - 4, data.cell.height - 4, 15);
-            const x = data.cell.x + (data.cell.width - size) / 2;
-            const y = data.cell.y + (data.cell.height - size) / 2;
-            doc.addImage(imgBase64, 'PNG', x, y, size, size, undefined, 'FAST');
+            const padding = 1.5;
+            const maxW = Math.max(4, data.cell.width - padding * 2);
+            const maxH = Math.max(4, data.cell.height - padding * 2);
+            const aspect = imgInfo.width > 0 && imgInfo.height > 0 ? imgInfo.width / imgInfo.height : 1;
+            let drawW = maxW;
+            let drawH = drawW / aspect;
+            if (drawH > maxH) {
+              drawH = maxH;
+              drawW = drawH * aspect;
+            }
+            const x = data.cell.x + (data.cell.width - drawW) / 2;
+            const y = data.cell.y + (data.cell.height - drawH) / 2;
+            const compression = imgInfo.pdfFormat === 'JPEG' ? 'NONE' : 'SLOW';
+            doc.addImage(imgInfo.pdfDataUrl, imgInfo.pdfFormat, x, y, drawW, drawH, undefined, compression);
           } catch (e) {}
         }
       }
@@ -841,9 +1002,10 @@ async function generateJsPdfFallback(quotation: Quotation): Promise<Buffer> {
   doc.text('Amount in Words:', margin + 2, finalY + 12);
   doc.setFont('NotoSans', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(numberToWordsINR(quotation.grandTotal), margin + 27, finalY + 12);
+  const wordsLines: string[] = doc.splitTextToSize(numberToWordsINR(quotation.grandTotal), contentWidth - 29);
+  doc.text(wordsLines, margin + 27, finalY + 12);
 
-  finalY += 14.5;
+  finalY += 12 + Math.max(1, wordsLines.length) * 3;
 
   // 4. Notes and Bank Details Section
   doc.setFillColor(250, 251, 252);

@@ -1,0 +1,271 @@
+import {
+  createQuotation,
+  getQuotationById,
+  getAllQuotations,
+  getNextQuotationNumber,
+  incrementQuotationSequence,
+  getSettings,
+  getDb,
+} from '../src/lib/db';
+import { generateQuotationHtml, generateQuotationPdf, generateJsPdfFallback } from '../src/lib/pdf/pdfGenerator';
+import { buildQuotationPdfFilename, formatFollowUpDate } from '../src/lib/utils/filename';
+import { calculateFromDiscount, calculateFromBestPrice } from '../src/lib/utils/calculations';
+import { searchOfficialProduct } from '../src/lib/services/productSearchService';
+import { Quotation, QuotationItem } from '../src/lib/types';
+import fs from 'fs';
+import path from 'path';
+
+function makeItem(overrides: Partial<QuotationItem> = {}): QuotationItem {
+  return {
+    id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    slNo: 1,
+    brand: 'BOSCH',
+    category: 'MICROWAVE',
+    model: 'BEL554MH2I',
+    productName: 'Series 6 Built-in Microwave Oven with grill 25 l',
+    imageUrl: 'https://media3.bsh-group.com/Product_Shots/25607446_BEL554MH2I_STP_def.webp',
+    specifications: ['Built-in Microwave with Grill', '25 Litres Capacity'],
+    qty: 1,
+    mrp: 79990,
+    discountType: 'PERCENTAGE',
+    discountValue: 15,
+    discountAmount: 11999,
+    bestPrice: 67991,
+    totalPrice: 67991,
+    isManualOverride: true,
+    ...overrides,
+  };
+}
+
+async function runTests() {
+  console.log('=== HARITHA ENTERPRISES — NEW FEATURES VERIFICATION SUITE ===\n');
+
+  const settings = getSettings();
+  const ts = Date.now();
+
+  // 1-5: Sales Person Name, Created By, Customer Name, Optional Architect & Follow-Up Date
+  console.log('--- 1-5: Saving & Retrieving New Quotation Fields ---');
+  const q1Num = getNextQuotationNumber();
+  const q1: Quotation = {
+    id: `feat-q1-${ts}`,
+    quotationNumber: q1Num,
+    date: '07/12/2026',
+    store: 'Whitefield',
+    salesPersonName: 'Nandish',
+    quotationCreatedBy: 'Kiran Staff',
+    referenceArchitectName: 'Studio Design Lab',
+    nextFollowUpDate: '2026-12-20',
+    customer: {
+      name: 'Murthy Rao',
+      phone: '+91 98480 12345',
+      email: 'murthy@example.com',
+      address: 'Whitefield, Bangalore',
+      date: '07/12/2026',
+      store: 'Whitefield',
+      salesPersonName: 'Nandish',
+      quotationCreatedBy: 'Kiran Staff',
+      referenceArchitectName: 'Studio Design Lab',
+      nextFollowUpDate: '2026-12-20',
+    },
+    items: [makeItem()],
+    totalQty: 1,
+    totalMrp: 79990,
+    totalDiscount: 11999,
+    grandTotal: 67991,
+    notes: settings.defaultNotes,
+    bankDetails: {
+      bankName: settings.bankName,
+      accountName: settings.accountName,
+      accountNumber: settings.accountNumber,
+      ifscCode: settings.ifscCode,
+      swiftCode: settings.swiftCode,
+      branch: settings.branch,
+      upiId: settings.upiId,
+    },
+    companyInfo: {
+      companyName: 'HARITHA ENTERPRISES',
+      tagline: '',
+      address: '',
+      phone: '',
+      email: '',
+      gstNumber: '',
+    },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: 'GENERATED',
+  };
+  createQuotation(q1);
+
+  const fetchedQ1 = getQuotationById(q1.id);
+  if (!fetchedQ1) throw new Error('Failed to fetch saved quotation q1');
+  if (fetchedQ1.salesPersonName !== 'Nandish') throw new Error('Sales Person Name mismatch');
+  if (fetchedQ1.quotationCreatedBy !== 'Kiran Staff') throw new Error('Quotation Created By mismatch');
+  if (fetchedQ1.customer.name !== 'Murthy Rao') throw new Error('Customer Name mismatch');
+  if (fetchedQ1.referenceArchitectName !== 'Studio Design Lab') throw new Error('Reference Architect Name mismatch');
+  if (fetchedQ1.nextFollowUpDate !== '2026-12-20') throw new Error('Next Follow-up Date mismatch');
+  console.log('✓ Sales Person, Created By, Customer, Architect, Follow-up Date persisted accurately.\n');
+
+  // Optional fields omitted check
+  const q2Num = getNextQuotationNumber();
+  const q2: Quotation = {
+    ...q1,
+    id: `feat-q2-${ts}`,
+    quotationNumber: q2Num,
+    referenceArchitectName: '',
+    nextFollowUpDate: '',
+    customer: {
+      ...q1.customer,
+      referenceArchitectName: '',
+      nextFollowUpDate: '',
+    },
+    items: [makeItem({ mrp: 179990, bestPrice: 159992, totalPrice: 159992 })],
+    totalMrp: 179990,
+    grandTotal: 159992,
+  };
+  createQuotation(q2);
+
+  // 6 & 7: Sales person separation & non-overwrite for same customer
+  console.log('--- 6 & 7: Sales Person Separation & Non-Overwrite ---');
+  const q3Num = getNextQuotationNumber();
+  const q3: Quotation = {
+    ...q1,
+    id: `feat-q3-${ts}`,
+    quotationNumber: q3Num,
+    salesPersonName: 'Ravi',
+    quotationCreatedBy: 'Anitha Staff',
+    customer: {
+      ...q1.customer,
+      salesPersonName: 'Ravi',
+      quotationCreatedBy: 'Anitha Staff',
+    },
+    items: [makeItem()],
+  };
+  createQuotation(q3);
+
+  const nandishQuotes = getAllQuotations(undefined, 'Nandish');
+  const raviQuotes = getAllQuotations(undefined, 'Ravi');
+  const nandishMurthy = nandishQuotes.filter((q) => q.customer.name === 'Murthy Rao');
+  if (nandishMurthy.length < 2) {
+    throw new Error(`Expected >=2 quotations for Nandish -> Murthy Rao without overwrite, got ${nandishMurthy.length}`);
+  }
+  if (nandishQuotes.some((q) => q.id === q3.id)) {
+    throw new Error('Ravi quotation leaked into Nandish filter');
+  }
+  if (!raviQuotes.some((q) => q.id === q3.id)) {
+    throw new Error('Ravi quotation missing from Ravi filter');
+  }
+  console.log(`✓ Nandish has ${nandishMurthy.length} separate quotations for Murthy Rao; Ravi folder isolated.\n`);
+
+  // 8: Filename Format
+  console.log('--- 8: PDF Filename Sanitization & Format ---');
+  const fn1 = buildQuotationPdfFilename(fetchedQ1);
+  if (fn1 !== `Nandish_Murthy_Rao_${q1Num}.pdf`) {
+    throw new Error(`Unexpected filename: ${fn1}`);
+  }
+  const fnDirty = buildQuotationPdfFilename({
+    quotationNumber: 'HE-2026-0099',
+    salesPersonName: 'Nandish / West',
+    customer: { name: 'Murthy: & Co*' } as any,
+  });
+  if (/[\\/:*?"<>|]/.test(fnDirty) || !fnDirty.includes('Murthy') || !fnDirty.includes('HE-2026-0099')) {
+    throw new Error(`Filename sanitization failed: ${fnDirty}`);
+  }
+  console.log(`✓ Filenames verified: ${fn1} | Sanitized: ${fnDirty}\n`);
+
+  // 9 & 12: PDF Image Quality, Layout & Information Order
+  console.log('--- 9 & 12: PDF HTML Order, Optional Omission & High-Res PDF Generation ---');
+  const htmlWithOpts = await generateQuotationHtml(fetchedQ1);
+  const orderedTokens = [
+    'HARITHA ENTERPRISES',
+    'WHITEFIELD',
+    'Nandish',
+    'Kiran Staff',
+    'Murthy Rao',
+    '+91 98480 12345',
+    q1Num,
+    '07/12/2026',
+    'Studio Design Lab',
+    formatFollowUpDate('2026-12-20'),
+  ];
+  let lastIdx = -1;
+  for (const token of orderedTokens) {
+    const idx = htmlWithOpts.indexOf(token, lastIdx + 1);
+    if (idx === -1) {
+      throw new Error(`Missing or out-of-order PDF HTML token: ${token}`);
+    }
+    lastIdx = idx;
+  }
+
+  const htmlWithoutOpts = await generateQuotationHtml(q2);
+  if (htmlWithoutOpts.includes('Ref. Architect:') || htmlWithoutOpts.includes('Next Follow-up:')) {
+    throw new Error('Empty optional fields must not render blank labels in PDF');
+  }
+
+  // Verify embedded image in HTML is NOT resized to 300px thumbnail
+  if (!htmlWithOpts.includes('data:image/webp;base64,') && !htmlWithOpts.includes('data:image/png;base64,')) {
+    throw new Error('Expected high-resolution embedded image in HTML');
+  }
+
+  const pdfBuffer = await generateQuotationPdf(fetchedQ1);
+  const outPdf = path.join(__dirname, '..', 'test_features_quotation.pdf');
+  fs.writeFileSync(outPdf, pdfBuffer);
+  console.log(`✓ Generated Puppeteer PDF (${pdfBuffer.length} bytes) at ${outPdf}`);
+
+  const jsPdfBuffer = await generateJsPdfFallback(fetchedQ1);
+  const outJsPdf = path.join(__dirname, '..', 'test_features_jspdf.pdf');
+  fs.writeFileSync(outJsPdf, jsPdfBuffer);
+  if (jsPdfBuffer.length < 100000) {
+    throw new Error(`Expected high-res image inside jsPDF (got only ${jsPdfBuffer.length} bytes)`);
+  }
+  console.log(`✓ Generated High-Res jsPDF Fallback (${jsPdfBuffer.length} bytes) at ${outJsPdf}\n`);
+
+  // 10 & 11: Official MRP-Only Product Search & Editable Best Price
+  console.log('--- 10 & 11: Official MRP-Only Search (SMS6ZCW37Q) & Two-Way Pricing ---');
+  const searchRes = await searchOfficialProduct('SMS6ZCW37Q', 'BOSCH', true);
+  if (!searchRes.product) {
+    throw new Error('Failed to fetch SMS6ZCW37Q from Bosch official website');
+  }
+  console.log(`Fetched SMS6ZCW37Q MRP: ₹${searchRes.product.mrp} (official URL: ${searchRes.product.officialUrl})`);
+  if (searchRes.product.mrp !== 125990) {
+    throw new Error(`Expected official MRP 125990 for SMS6ZCW37Q (not discounted price 108351), got ${searchRes.product.mrp}`);
+  }
+  if ('bestPrice' in (searchRes.product as any)) {
+    throw new Error('OfficialProduct must NOT include bestPrice');
+  }
+  const discCalc = calculateFromDiscount(searchRes.product.mrp, 25, 1);
+  const manualCalc = calculateFromBestPrice(searchRes.product.mrp, 95000, 2);
+  if (discCalc.bestPrice <= 0 || manualCalc.totalPrice !== 190000) {
+    throw new Error('Two-way pricing calculation mismatch');
+  }
+  console.log('✓ Official MRP-only extraction and two-way pricing verified.\n');
+
+  // 13: Legacy Quotation Compatibility
+  console.log('--- 13: Legacy Quotation Opening Compatibility ---');
+  const db = getDb();
+  const legacyId = `legacy-${ts}`;
+  const legacyNum = getNextQuotationNumber();
+  db.prepare(`
+    INSERT INTO quotations (
+      id, quotation_number, quotation_date, store, customer_name, customer_phone, customer_email, customer_address,
+      total_qty, total_mrp, total_discount, grand_total, notes, bank_details, company_info, created_at, updated_at, status
+    ) VALUES (?, ?, '18/08/2026', 'Whitefield', 'Legacy Customer', '', '', '', 1, 50000, 10000, 40000, '[]', '{}', '{"companyName":"HARITHA ENTERPRISES"}', ?, ?, 'GENERATED')
+  `).run(legacyId, legacyNum, new Date().toISOString(), new Date().toISOString());
+  incrementQuotationSequence();
+
+  const legacyFetched = getQuotationById(legacyId);
+  if (!legacyFetched || legacyFetched.customer.name !== 'Legacy Customer') {
+    throw new Error('Legacy quotation failed to load');
+  }
+  const legacyPdf = await generateQuotationPdf(legacyFetched);
+  if (legacyPdf.length < 1000) {
+    throw new Error('Legacy quotation PDF failed to generate');
+  }
+  console.log(`✓ Legacy quotation (${legacyNum}) loaded and generated PDF (${legacyPdf.length} bytes) cleanly.\n`);
+
+  console.log('=== ALL 13 FEATURE TESTS PASSED 100%! ===');
+}
+
+runTests().catch((err) => {
+  console.error('Feature test failure:', err);
+  process.exit(1);
+});
