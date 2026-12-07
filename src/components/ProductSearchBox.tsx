@@ -114,8 +114,13 @@ export default function ProductSearchBox({
   const handleAdd = () => {
     if (!retrievedProduct) return;
 
+    const clientItemId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `item_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+
     const item: QuotationItem = {
-      id: Math.random().toString(36).substring(2, 9),
+      id: clientItemId,
       slNo: 1,
       brand: retrievedProduct.brand,
       category: retrievedProduct.category,

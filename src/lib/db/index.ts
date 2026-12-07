@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 import { DealershipSettings, OfficialProduct, Quotation, QuotationItem } from '../types';
 
 function getDbDir(): string {
@@ -400,6 +401,7 @@ export function createQuotation(quotation: Quotation): Quotation {
   const referenceArchitectName = (quotation.referenceArchitectName ?? quotation.customer.referenceArchitectName ?? '').trim();
   const nextFollowUpDate = (quotation.nextFollowUpDate ?? quotation.customer.nextFollowUpDate ?? '').trim();
 
+  const savedItems: QuotationItem[] = [];
   const createTx = database.transaction(() => {
     database.prepare(`
       INSERT INTO quotations (
@@ -440,28 +442,44 @@ export function createQuotation(quotation: Quotation): Quotation {
         official_url, is_manual_entry
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
+    const itemExistsStmt = database.prepare('SELECT 1 FROM quotation_items WHERE id = ?');
+    const seenItemIds = new Set<string>();
 
-    for (const item of quotation.items) {
+    for (let idx = 0; idx < quotation.items.length; idx++) {
+      const item = quotation.items[idx];
+      let uniqueItemId = (item.id || '').trim();
+      if (!uniqueItemId || seenItemIds.has(uniqueItemId) || itemExistsStmt.get(uniqueItemId)) {
+        uniqueItemId = randomUUID();
+      }
+      seenItemIds.add(uniqueItemId);
+
+      const savedItem: QuotationItem = {
+        ...item,
+        id: uniqueItemId,
+        slNo: idx + 1,
+      };
+      savedItems.push(savedItem);
+
       insertItem.run(
-        item.id,
+        uniqueItemId,
         quotation.id,
-        item.slNo,
-        item.brand,
-        item.category,
-        item.model,
-        item.productName,
-        item.imageUrl,
-        JSON.stringify(item.specifications || []),
-        item.qty,
-        item.mrp,
-        item.discountType,
-        item.discountValue,
-        item.discountAmount,
-        item.bestPrice,
-        item.totalPrice,
-        item.isManualOverride ? 1 : 0,
-        item.officialUrl || '',
-        item.isManualEntry ? 1 : 0
+        savedItem.slNo,
+        savedItem.brand,
+        savedItem.category,
+        savedItem.model,
+        savedItem.productName,
+        savedItem.imageUrl,
+        JSON.stringify(savedItem.specifications || []),
+        savedItem.qty,
+        savedItem.mrp,
+        savedItem.discountType,
+        savedItem.discountValue,
+        savedItem.discountAmount,
+        savedItem.bestPrice,
+        savedItem.totalPrice,
+        savedItem.isManualOverride ? 1 : 0,
+        savedItem.officialUrl || '',
+        savedItem.isManualEntry ? 1 : 0
       );
     }
 
@@ -471,6 +489,7 @@ export function createQuotation(quotation: Quotation): Quotation {
   createTx();
   return {
     ...quotation,
+    items: savedItems,
     store: selectedStore,
     salesPersonName,
     quotationCreatedBy,
@@ -615,7 +634,7 @@ export function duplicateQuotation(id: string): Quotation | null {
   if (!original) return null;
 
   const newQuotationNumber = getNextQuotationNumber();
-  const newId = `quote_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const newId = randomUUID();
   const now = new Date().toISOString();
   const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
@@ -640,15 +659,14 @@ export function duplicateQuotation(id: string): Quotation | null {
     },
     items: original.items.map((it) => ({
       ...it,
-      id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      id: randomUUID(),
     })),
     createdAt: now,
     updatedAt: now,
     status: 'DRAFT',
   };
 
-  createQuotation(duplicated);
-  return duplicated;
+  return createQuotation(duplicated);
 }
 
 export function deleteQuotation(id: string): boolean {

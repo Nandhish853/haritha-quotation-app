@@ -100,6 +100,8 @@ export default function Home() {
   };
 
   const handleGenerateQuotation = async () => {
+    if (isSaving) return;
+
     if (!customer.store || !customer.store.trim()) {
       alert('Please select a store before generating the quotation.');
       return;
@@ -140,7 +142,13 @@ export default function Home() {
         }),
       });
 
-      const data = await res.json();
+      let data: any = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
+
       if (res.ok && data.success && data.quotation) {
         setLastSavedQuotation(data.quotation);
         setAlertMsg({
@@ -154,10 +162,14 @@ export default function Home() {
         // Refresh sequence
         fetchSettings();
       } else {
-        alert(data.error || 'Failed to save quotation.');
+        const errText = data.error || `Failed to save quotation (HTTP ${res.status}).`;
+        setAlertMsg({ type: 'error', text: errText });
+        alert(errText);
       }
     } catch (err: any) {
-      alert(err.message || 'Error generating quotation.');
+      const errText = err.message || 'Error generating quotation.';
+      setAlertMsg({ type: 'error', text: errText });
+      alert(errText);
     } finally {
       setIsSaving(false);
     }
@@ -194,7 +206,11 @@ export default function Home() {
             }`}
           >
             <div className="flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              {alertMsg.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
+              )}
               <span>{alertMsg.text}</span>
             </div>
             {lastSavedQuotation && (

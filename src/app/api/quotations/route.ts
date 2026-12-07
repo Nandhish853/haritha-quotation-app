@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       const totalPrice = bestPrice * cleanQty;
 
       return {
-        id: item.id || randomUUID(),
+        id: randomUUID(),
         slNo: index + 1,
         brand: item.brand || 'BOSCH',
         category: item.category || 'HOME APPLIANCE',
