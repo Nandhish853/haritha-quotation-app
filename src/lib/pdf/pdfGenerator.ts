@@ -7,6 +7,7 @@ import { Quotation } from '../types';
 import { formatINR, numberToWordsINR } from '../utils/currency';
 import { formatFollowUpDate } from '../utils/filename';
 import { NOTO_SANS_REGULAR_B64, NOTO_SANS_BOLD_B64 } from '../fonts/notoSansBase64';
+import { HARITHA_LOGO_PNG_B64 } from '../assets/harithaLogoBase64';
 
 interface EmbeddedImageData {
   htmlDataUrl: string;
@@ -123,6 +124,23 @@ async function fetchHighQualityImage(url?: string | null, itemCount: number = 1)
  * - Company header: ONLY "HARITHA ENTERPRISES" with Store name directly below.
  * - Right-aligned currency numbers and centered images.
  */
+function renderBrandBadgeHtml(brand: string): string {
+  const upper = String(brand || '').toUpperCase().trim();
+  if (upper === 'BOSCH') {
+    return `<span class="brand-badge brand-bosch">
+      <svg viewBox="0 0 24 24" width="11" height="11" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true">
+        <circle cx="12" cy="12" r="10.2" fill="none" stroke="#E20015" stroke-width="2" />
+        <path d="M8.5 7.2v9.6M15.5 7.2v9.6M8.5 12h7" stroke="#E20015" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <span>BOSCH</span>
+    </span>`;
+  }
+  if (upper === 'SIEMENS') {
+    return `<span class="brand-badge brand-siemens">SIEMENS</span>`;
+  }
+  return `<span class="brand-badge">${escapeHtml(upper || 'OTHER')}</span>`;
+}
+
 export async function generateQuotationHtml(quotation: Quotation): Promise<string> {
   const company = quotation.companyInfo;
   const customer = quotation.customer;
@@ -159,7 +177,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
         </div>`
       : `<div class="no-img-box">No Photo</div>`;
 
-    const brandBadge = `<span class="brand-badge">${escapeHtml(item.brand)}</span>`;
+    const brandBadge = renderBrandBadgeHtml(item.brand);
 
     return `
       <tr class="item-row ${idx % 2 === 1 ? 'even-row' : ''}">
@@ -222,12 +240,25 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     .header-box {
       background: #0f172a;
       color: #ffffff;
-      padding: 12px 16px;
+      padding: 10px 14px;
       border-radius: 6px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       border-bottom: 3px solid #e11d48;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-logo {
+      height: 34px;
+      width: auto;
+      display: block;
+      border-radius: 4px;
+      background: #000000;
+      border: 1px solid #334155;
     }
     .company-title {
       font-size: 20px;
@@ -356,16 +387,33 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     .col-total { width: 8%; text-align: right; font-weight: 800; font-size: 9px; color: #0f172a; background-color: #f8fafc; padding-right: 6px !important; white-space: nowrap; }
 
     .brand-badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
       padding: 2px 6px;
       font-size: 7.5px;
-      font-weight: 800;
+      font-weight: 900;
       letter-spacing: 0.5px;
       color: #ffffff;
       background: #1e293b;
       border: 1px solid #0f172a;
       border-radius: 3px;
       text-transform: uppercase;
+      line-height: 1;
+    }
+    .brand-bosch {
+      background: #ffffff;
+      color: #E20015;
+      border: 1px solid #fecaca;
+      letter-spacing: 0.6px;
+    }
+    .brand-siemens {
+      background: #ffffff;
+      color: #009999;
+      border: 1px solid #99f6e4;
+      letter-spacing: 0.9px;
+      font-size: 7.2px;
     }
     .img-box {
       width: 48px;
@@ -518,9 +566,12 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     <div class="top-content">
       <!-- Header Box (Company & Store) -->
       <div class="header-box">
-        <div>
-          <h1 class="company-title">${company.companyName || 'HARITHA ENTERPRISES'}</h1>
-          <div class="store-subtitle">${storeName}</div>
+        <div class="header-brand">
+          <img src="${HARITHA_LOGO_PNG_B64}" alt="Haritha Enterprises Logo" class="header-logo" />
+          <div>
+            <h1 class="company-title">${company.companyName || 'HARITHA ENTERPRISES'}</h1>
+            <div class="store-subtitle">${storeName}</div>
+          </div>
         </div>
         <div>
           <div class="quotation-badge">QUOTATION</div>
@@ -736,21 +787,26 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   const rawFollowUpDate = (quotation.nextFollowUpDate ?? quotation.customer.nextFollowUpDate ?? '').trim();
   const nextFollowUpDate = formatFollowUpDate(rawFollowUpDate);
 
-  // 1. Header (HARITHA ENTERPRISES & Store)
+  // 1. Header (Logo + HARITHA ENTERPRISES & Store)
   doc.setFillColor(15, 23, 42); // #0f172a
   doc.rect(margin, margin, contentWidth, 15, 'F');
   doc.setFillColor(225, 29, 72); // #e11d48
   doc.rect(margin, margin + 14.2, contentWidth, 0.8, 'F');
 
+  // Haritha Logo in header (preserves 6256:4024 aspect ratio ~1.555)
+  try {
+    doc.addImage(HARITHA_LOGO_PNG_B64, 'PNG', margin + 3, margin + 1.8, 16.5, 10.6, undefined, 'SLOW');
+  } catch (e) {}
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('NotoSans', 'bold');
   doc.setFontSize(15);
-  doc.text(quotation.companyInfo.companyName || 'HARITHA ENTERPRISES', margin + 4, margin + 7.5);
+  doc.text(quotation.companyInfo.companyName || 'HARITHA ENTERPRISES', margin + 22, margin + 7.5);
 
   doc.setFontSize(8.5);
   doc.setFont('NotoSans', 'bold');
   doc.setTextColor(203, 213, 225);
-  doc.text(storeName, margin + 4, margin + 12);
+  doc.text(storeName, margin + 22, margin + 12);
 
   // Quotation Badge
   doc.setFillColor(225, 29, 72);
@@ -945,7 +1001,59 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
       8: { halign: 'right', fontStyle: 'bold', cellWidth: 16 },
       9: { halign: 'right', fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 16 },
     },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        data.cell.text = [];
+      }
+    },
     didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 1) {
+        const brandVal = String(quotation.items[data.row.index]?.brand || 'OTHER').toUpperCase().trim();
+        const pillW = 16;
+        const pillH = 6.2;
+        const px = data.cell.x + (data.cell.width - pillW) / 2;
+        const py = data.cell.y + (data.cell.height - pillH) / 2;
+
+        if (brandVal === 'BOSCH') {
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(254, 202, 202);
+          doc.setLineWidth(0.25);
+          doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'FD');
+
+          // Miniature Bosch armature symbol in Bosch Red (#E20015)
+          const cx = px + 2.9;
+          const cy = py + pillH / 2;
+          doc.setDrawColor(226, 0, 21);
+          doc.setLineWidth(0.32);
+          doc.circle(cx, cy, 1.35, 'S');
+          doc.line(cx - 0.55, cy - 0.85, cx - 0.55, cy + 0.85);
+          doc.line(cx + 0.55, cy - 0.85, cx + 0.55, cy + 0.85);
+          doc.line(cx - 0.55, cy, cx + 0.55, cy);
+
+          doc.setFont('NotoSans', 'bold');
+          doc.setFontSize(6.6);
+          doc.setTextColor(226, 0, 21);
+          doc.text('BOSCH', cx + 2.1, cy + 0.85);
+        } else if (brandVal === 'SIEMENS') {
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(153, 246, 228);
+          doc.setLineWidth(0.25);
+          doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'FD');
+
+          doc.setFont('NotoSans', 'bold');
+          doc.setFontSize(6.2);
+          doc.setTextColor(0, 153, 153);
+          doc.text('SIEMENS', data.cell.x + data.cell.width / 2, py + pillH / 2 + 0.8, { align: 'center' });
+        } else {
+          doc.setFillColor(30, 41, 59);
+          doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'F');
+          doc.setFont('NotoSans', 'bold');
+          doc.setFontSize(6.2);
+          doc.setTextColor(255, 255, 255);
+          doc.text(brandVal, data.cell.x + data.cell.width / 2, py + pillH / 2 + 0.8, { align: 'center' });
+        }
+      }
+
       if (data.section === 'body' && data.column.index === 4) {
         const imgInfo = imagesMap[data.row.index];
         if (imgInfo) {

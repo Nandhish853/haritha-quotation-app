@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Navigation from '@/components/Navigation';
 import { OfficialProduct } from '@/lib/types';
+import BrandBadge from '@/components/BrandBadge';
 import { formatINR } from '@/lib/utils/currency';
 import { Database, RefreshCw, Search, ExternalLink, Image as ImageIcon, CheckCircle2, Loader2 } from 'lucide-react';
 
@@ -144,13 +145,7 @@ export default function ProductCachePage() {
                     <tr key={p.model} className="hover:bg-slate-50/80 transition-colors">
                       {/* Brand */}
                       <td className="py-3 px-3 text-center">
-                        <span
-                          className={`inline-block px-1.5 py-0.5 text-[10px] font-bold rounded ${
-                            p.brand === 'BOSCH' ? 'bg-red-100 text-red-800' : 'bg-cyan-100 text-cyan-900'
-                          }`}
-                        >
-                          {p.brand}
-                        </span>
+                        <BrandBadge brand={p.brand} size="sm" />
                       </td>
 
                       {/* Model */}

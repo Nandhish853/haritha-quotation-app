@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
       },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      status: 'GENERATED',
+      status: 'New Quotation Shared',
     };
 
     createQuotation(quotation);

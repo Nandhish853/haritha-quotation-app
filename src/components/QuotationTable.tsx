@@ -3,6 +3,7 @@
 import React from 'react';
 import { Trash2, Image as ImageIcon } from 'lucide-react';
 import { QuotationItem } from '@/lib/types';
+import BrandBadge from '@/components/BrandBadge';
 import { formatINR } from '@/lib/utils/currency';
 import { calculateFromDiscount, calculateFromBestPrice } from '@/lib/utils/calculations';
 
@@ -119,11 +120,9 @@ export default function QuotationTable({ items, onUpdateItem, onRemoveItem }: Qu
                   {idx + 1}
                 </td>
 
-                {/* Brand (Classic Dark & Gray Luxury Look) */}
+                {/* Brand */}
                 <td className="py-3 px-2 text-center">
-                  <span className="inline-block px-2 py-0.5 text-[10px] font-extrabold tracking-wider rounded bg-slate-800 text-slate-100 border border-slate-700 shadow-sm uppercase">
-                    {item.brand}
-                  </span>
+                  <BrandBadge brand={item.brand} size="sm" />
                 </td>
 
                 {/* Category */}

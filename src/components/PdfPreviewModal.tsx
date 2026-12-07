@@ -6,6 +6,7 @@ import { CustomerDetails, DealershipSettings, QuotationItem } from '@/lib/types'
 import { calculateQuotationTotals } from '@/lib/utils/calculations';
 import { formatINR, numberToWordsINR } from '@/lib/utils/currency';
 import { formatFollowUpDate } from '@/lib/utils/filename';
+import BrandBadge from '@/components/BrandBadge';
 
 interface PdfPreviewModalProps {
   isOpen: boolean;
@@ -86,12 +87,21 @@ export default function PdfPreviewModal({
             <div>
               {/* Header Box (Company & Store) */}
               <div className="bg-slate-900 text-white p-3.5 rounded-md flex items-center justify-between border-b-2 border-red-600">
-                <div>
-                  <h1 className="text-xl font-black tracking-wide text-white leading-tight uppercase">
-                    {settings.companyName || 'HARITHA ENTERPRISES'}
-                  </h1>
-                  <div className="text-xs font-bold text-slate-300 tracking-wider uppercase mt-0.5">
-                    {storeName}
+                <div className="flex items-center space-x-3">
+                  <div className="h-9 w-14 rounded bg-black border border-slate-700/70 flex items-center justify-center overflow-hidden flex-shrink-0">
+                    <img
+                      src="/haritha-logo.png"
+                      alt="Haritha Enterprises Logo"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div>
+                    <h1 className="text-xl font-black tracking-wide text-white leading-tight uppercase">
+                      {settings.companyName || 'HARITHA ENTERPRISES'}
+                    </h1>
+                    <div className="text-xs font-bold text-slate-300 tracking-wider uppercase mt-0.5">
+                      {storeName}
+                    </div>
                   </div>
                 </div>
 
@@ -177,9 +187,7 @@ export default function PdfPreviewModal({
                           {idx + 1}
                         </td>
                         <td className="py-2 px-1 text-center font-bold border-r border-slate-200">
-                          <span className="inline-block px-1.5 py-0.5 rounded text-[8px] font-extrabold tracking-wider bg-slate-800 text-slate-100 border border-slate-700 shadow-sm uppercase">
-                            {item.brand}
-                          </span>
+                          <BrandBadge brand={item.brand} size="sm" />
                         </td>
                         <td className="py-2 px-1 text-center font-semibold text-slate-700 uppercase text-[8px] border-r border-slate-200 break-words">
                           {item.category}

@@ -90,6 +90,16 @@ export interface DealershipSettings {
   defaultPaymentTerms: string;
 }
 
+export const QUOTATION_STATUS_OPTIONS = [
+  'Order Taken',
+  'Still Follow Up',
+  'Cold',
+  'Lost',
+  'New Quotation Shared',
+] as const;
+
+export type QuotationStatus = (typeof QUOTATION_STATUS_OPTIONS)[number];
+
 export interface Quotation {
   id: string;
   quotationNumber: string;
@@ -125,5 +135,5 @@ export interface Quotation {
   };
   createdAt: string;
   updatedAt: string;
-  status: 'DRAFT' | 'GENERATED' | 'SENT';
+  status: QuotationStatus | 'DRAFT' | 'GENERATED' | 'SENT';
 }

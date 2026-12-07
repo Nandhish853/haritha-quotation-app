@@ -14,24 +14,24 @@ function sanitizeFilenameSegment(value: string): string {
 }
 
 /**
- * Builds the standardized PDF download filename:
- * SalesPerson_CustomerName_QuotationNumber.pdf
- * e.g. Nandish_Murthy_HE-2026-0001.pdf
+ * Builds the standardized PDF download filename using the customer's name first:
+ * - Single quotation for customer: <CustomerName>.pdf (e.g. Murthy.pdf)
+ * - Multiple quotations for same customer: <CustomerName>_<QuotationNumber>.pdf (e.g. Murthy_HE-2026-0001.pdf)
  */
-export function buildQuotationPdfFilename(quotation: Pick<Quotation, 'quotationNumber' | 'salesPersonName' | 'customer'>): string {
-  const rawSalesPerson = quotation.salesPersonName || quotation.customer?.salesPersonName || '';
+export function buildQuotationPdfFilename(
+  quotation: Pick<Quotation, 'quotationNumber' | 'customer'>,
+  hasMultipleForCustomer: boolean = false
+): string {
   const rawCustomer = quotation.customer?.name || 'Customer';
   const rawNumber = quotation.quotationNumber || 'Quotation';
 
-  const salesPersonPart = sanitizeFilenameSegment(rawSalesPerson);
   const customerPart = sanitizeFilenameSegment(rawCustomer) || 'Customer';
   const numberPart = sanitizeFilenameSegment(rawNumber) || 'Quotation';
 
-  const parts = salesPersonPart
-    ? [salesPersonPart, customerPart, numberPart]
-    : [customerPart, numberPart];
-
-  return `${parts.join('_')}.pdf`;
+  if (hasMultipleForCustomer) {
+    return `${customerPart}_${numberPart}.pdf`;
+  }
+  return `${customerPart}.pdf`;
 }
 
 /**

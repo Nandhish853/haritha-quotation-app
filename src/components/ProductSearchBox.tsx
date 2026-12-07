@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Loader2, Plus, ExternalLink, RefreshCw, AlertCircle, Edit3, Image as ImageIcon, Check } from 'lucide-react';
 import { Brand, OfficialProduct, QuotationItem } from '@/lib/types';
+import BrandBadge from '@/components/BrandBadge';
 import { formatINR } from '@/lib/utils/currency';
 import { calculateFromDiscount, calculateFromBestPrice } from '@/lib/utils/calculations';
 
@@ -290,9 +291,7 @@ export default function ProductSearchBox({
             <div className="md:col-span-5 flex flex-col justify-between">
               <div>
                 <div className="flex items-center space-x-2 mb-1.5">
-                  <span className="px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider rounded bg-slate-800 text-slate-100 border border-slate-700 shadow-sm uppercase">
-                    {retrievedProduct.brand}
-                  </span>
+                  <BrandBadge brand={retrievedProduct.brand} size="md" />
                   <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-200 text-slate-800">
                     {retrievedProduct.category}
                   </span>

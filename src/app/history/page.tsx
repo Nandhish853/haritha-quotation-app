@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Navigation from '@/components/Navigation';
+import BrandBadge from '@/components/BrandBadge';
 import { Quotation } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
@@ -57,6 +58,15 @@ export default function QuotationHistoryPage() {
       setActionLoading(null);
     }
   };
+
+  const customerCountMap = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of quotations) {
+      const key = (q.customer?.name || '').trim().toLowerCase();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [quotations]);
 
   const handleDelete = async (id: string, qNum: string) => {
     if (!confirm(`Are you sure you want to delete quotation ${qNum}?`)) return;
@@ -182,11 +192,17 @@ export default function QuotationHistoryPage() {
                 <tbody className="divide-y divide-slate-200">
                   {quotations.map((q) => {
                     const followUp = formatFollowUpDate(q.nextFollowUpDate);
+                    const custKey = (q.customer?.name || '').trim().toLowerCase();
+                    const hasMultiple = (customerCountMap.get(custKey) || 0) > 1;
+                    const pdfFilename = buildQuotationPdfFilename(q, hasMultiple);
                     return (
                     <tr key={q.id} className="hover:bg-slate-50/80 transition-colors">
                       {/* Quotation No */}
                       <td className="py-3 px-3 font-mono font-bold text-red-600 text-xs">
-                        {q.quotationNumber}
+                        <div>{q.quotationNumber}</div>
+                        <div className="font-sans text-[10px] font-semibold text-blue-700 mt-0.5">
+                          {q.status || 'New Quotation Shared'}
+                        </div>
                       </td>
 
                       {/* Date */}
@@ -232,8 +248,13 @@ export default function QuotationHistoryPage() {
                         <div className="font-semibold text-slate-800">
                           {q.items.length} {q.items.length === 1 ? 'Item' : 'Items'} ({q.totalQty} Units)
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-xs">
-                          {q.items.map((it) => `${it.brand} ${it.model}`).join(', ')}
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          {q.items.map((it, i) => (
+                            <span key={it.id || i} className="inline-flex items-center gap-1 text-[10px] text-slate-700 bg-slate-50 border border-slate-200 rounded px-1 py-0.5">
+                              <BrandBadge brand={it.brand} size="sm" />
+                              <span className="font-mono font-semibold">{it.model}</span>
+                            </span>
+                          ))}
                         </div>
                       </td>
 
@@ -253,7 +274,7 @@ export default function QuotationHistoryPage() {
                           {/* Download PDF */}
                           <a
                             href={`/api/quotations/${q.id}/pdf`}
-                            download={buildQuotationPdfFilename(q)}
+                            download={pdfFilename}
                             target="_blank"
                             rel="noreferrer"
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded transition-colors"

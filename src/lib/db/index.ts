@@ -2,7 +2,22 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
-import { DealershipSettings, OfficialProduct, Quotation, QuotationItem } from '../types';
+import {
+  DealershipSettings,
+  OfficialProduct,
+  QUOTATION_STATUS_OPTIONS,
+  Quotation,
+  QuotationItem,
+  QuotationStatus,
+} from '../types';
+
+export function normalizeQuotationStatus(raw?: string | null): QuotationStatus {
+  const trimmed = (raw || '').trim();
+  if ((QUOTATION_STATUS_OPTIONS as readonly string[]).includes(trimmed)) {
+    return trimmed as QuotationStatus;
+  }
+  return 'New Quotation Shared';
+}
 
 function getDbDir(): string {
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
@@ -140,7 +155,7 @@ function initSchema(database: Database.Database) {
       company_info TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'GENERATED'
+      status TEXT NOT NULL DEFAULT 'New Quotation Shared'
     );
   `);
 
@@ -401,6 +416,8 @@ export function createQuotation(quotation: Quotation): Quotation {
   const referenceArchitectName = (quotation.referenceArchitectName ?? quotation.customer.referenceArchitectName ?? '').trim();
   const nextFollowUpDate = (quotation.nextFollowUpDate ?? quotation.customer.nextFollowUpDate ?? '').trim();
 
+  const normalizedStatus = normalizeQuotationStatus(quotation.status);
+
   const savedItems: QuotationItem[] = [];
   const createTx = database.transaction(() => {
     database.prepare(`
@@ -432,7 +449,7 @@ export function createQuotation(quotation: Quotation): Quotation {
       JSON.stringify(quotation.companyInfo),
       quotation.createdAt,
       quotation.updatedAt,
-      quotation.status
+      normalizedStatus
     );
 
     const insertItem = database.prepare(`
@@ -489,6 +506,7 @@ export function createQuotation(quotation: Quotation): Quotation {
   createTx();
   return {
     ...quotation,
+    status: normalizedStatus,
     items: savedItems,
     store: selectedStore,
     salesPersonName,
@@ -574,7 +592,7 @@ function mapRowToQuotation(database: Database.Database, row: any): Quotation {
     companyInfo: JSON.parse(row.company_info || '{}'),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    status: row.status,
+    status: normalizeQuotationStatus(row.status),
   };
 }
 
@@ -663,10 +681,35 @@ export function duplicateQuotation(id: string): Quotation | null {
     })),
     createdAt: now,
     updatedAt: now,
-    status: 'DRAFT',
+    status: 'New Quotation Shared',
   };
 
   return createQuotation(duplicated);
+}
+
+export function updateQuotationStatus(id: string, status: QuotationStatus): Quotation | null {
+  if (!(QUOTATION_STATUS_OPTIONS as readonly string[]).includes(status)) {
+    throw new Error(`Invalid quotation status: ${status}`);
+  }
+  const database = getDb();
+  const existing = database.prepare('SELECT id FROM quotations WHERE id = ?').get(id);
+  if (!existing) return null;
+
+  database
+    .prepare('UPDATE quotations SET status = ?, updated_at = ? WHERE id = ?')
+    .run(status, new Date().toISOString(), id);
+
+  return getQuotationById(id);
+}
+
+export function hasMultipleQuotationsForCustomer(customerName: string): boolean {
+  const trimmed = (customerName || '').trim();
+  if (!trimmed) return false;
+  const database = getDb();
+  const row = database
+    .prepare('SELECT COUNT(*) as cnt FROM quotations WHERE LOWER(TRIM(customer_name)) = LOWER(TRIM(?))')
+    .get(trimmed) as { cnt: number } | undefined;
+  return (row?.cnt || 0) > 1;
 }
 
 export function deleteQuotation(id: string): boolean {

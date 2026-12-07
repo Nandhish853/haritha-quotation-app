@@ -22,16 +22,23 @@ export default function Navigation() {
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo & Name */}
           <div className="flex items-center space-x-3">
-            <Link href="/" className="flex items-center space-x-2">
-              <div className="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center font-bold text-white text-lg tracking-wider shadow">
-                H
+            <Link href="/" className="flex items-center space-x-2.5">
+              <div className="h-10 w-14 rounded-md bg-black border border-slate-700/80 flex items-center justify-center overflow-hidden shadow flex-shrink-0">
+                <img
+                  src="/haritha-logo.png"
+                  alt="Haritha Enterprises Logo"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
                 <h1 className="font-bold text-base sm:text-lg tracking-wide text-white leading-tight">
                   HARITHA ENTERPRISES
                 </h1>
                 <p className="text-xs text-slate-300 font-medium">
-                  <span className="text-red-400 font-bold">BOSCH</span> | <span className="text-cyan-400 font-bold">SIEMENS</span> Smart Quotation Generator
+                  <span className="font-extrabold tracking-wide" style={{ color: '#E20015' }}>BOSCH</span>{' '}
+                  |{' '}
+                  <span className="font-extrabold tracking-wider" style={{ color: '#009999' }}>SIEMENS</span>{' '}
+                  Smart Quotation Generator
                 </p>
               </div>
             </Link>

@@ -4,6 +4,8 @@ import {
   getAllQuotations,
   getNextQuotationNumber,
   incrementQuotationSequence,
+  updateQuotationStatus,
+  hasMultipleQuotationsForCustomer,
   getSettings,
   getDb,
 } from '../src/lib/db';
@@ -11,7 +13,7 @@ import { generateQuotationHtml, generateQuotationPdf, generateJsPdfFallback } fr
 import { buildQuotationPdfFilename, formatFollowUpDate } from '../src/lib/utils/filename';
 import { calculateFromDiscount, calculateFromBestPrice } from '../src/lib/utils/calculations';
 import { searchOfficialProduct } from '../src/lib/services/productSearchService';
-import { Quotation, QuotationItem } from '../src/lib/types';
+import { QUOTATION_STATUS_OPTIONS, Quotation, QuotationItem } from '../src/lib/types';
 import fs from 'fs';
 import path from 'path';
 
@@ -67,11 +69,24 @@ async function runTests() {
       referenceArchitectName: 'Studio Design Lab',
       nextFollowUpDate: '2026-12-20',
     },
-    items: [makeItem()],
-    totalQty: 1,
-    totalMrp: 79990,
-    totalDiscount: 11999,
-    grandTotal: 67991,
+    items: [
+      makeItem(),
+      makeItem({
+        slNo: 2,
+        brand: 'SIEMENS',
+        category: 'HOB',
+        model: 'EP9B6VG20I',
+        productName: 'iQ500 Gas hob 90 cm Tempered glass, Black',
+        imageUrl: 'https://media3.bsh-group.com/Product_Shots/21344097_EP9B6VG20I_STP_def.webp',
+        mrp: 98990,
+        bestPrice: 74242,
+        totalPrice: 74242,
+      }),
+    ],
+    totalQty: 2,
+    totalMrp: 178980,
+    totalDiscount: 36747,
+    grandTotal: 142233,
     notes: settings.defaultNotes,
     bankDetails: {
       bankName: settings.bankName,
@@ -156,21 +171,44 @@ async function runTests() {
   }
   console.log(`✓ Nandish has ${nandishMurthy.length} separate quotations for Murthy Rao; Ravi folder isolated.\n`);
 
-  // 8: Filename Format
-  console.log('--- 8: PDF Filename Sanitization & Format ---');
-  const fn1 = buildQuotationPdfFilename(fetchedQ1);
-  if (fn1 !== `Nandish_Murthy_Rao_${q1Num}.pdf`) {
-    throw new Error(`Unexpected filename: ${fn1}`);
+  // 8: Customer-First PDF Filename Format & Status Persistence
+  console.log('--- 8: Customer-First PDF Filename & Status Persistence ---');
+  const uniqueCustName = `UniqueCust_${ts}`;
+  const fnSingle = buildQuotationPdfFilename({ quotationNumber: 'HE-2026-0001', customer: { name: uniqueCustName } as any }, false);
+  if (fnSingle !== `${uniqueCustName}.pdf`) {
+    throw new Error(`Unexpected single customer filename: ${fnSingle}`);
+  }
+  const fnMulti = buildQuotationPdfFilename(fetchedQ1, hasMultipleQuotationsForCustomer(fetchedQ1.customer.name));
+  if (fnMulti !== `Murthy_Rao_${q1Num}.pdf`) {
+    throw new Error(`Unexpected multi-quotation customer filename: ${fnMulti}`);
   }
   const fnDirty = buildQuotationPdfFilename({
     quotationNumber: 'HE-2026-0099',
-    salesPersonName: 'Nandish / West',
     customer: { name: 'Murthy: & Co*' } as any,
-  });
-  if (/[\\/:*?"<>|]/.test(fnDirty) || !fnDirty.includes('Murthy') || !fnDirty.includes('HE-2026-0099')) {
+  }, true);
+  if (/[\\/:*?"<>|]/.test(fnDirty) || !fnDirty.startsWith('Murthy') || !fnDirty.includes('HE-2026-0099')) {
     throw new Error(`Filename sanitization failed: ${fnDirty}`);
   }
-  console.log(`✓ Filenames verified: ${fn1} | Sanitized: ${fnDirty}\n`);
+  console.log(`✓ Filenames verified: ${fnSingle} | Multi: ${fnMulti} | Sanitized: ${fnDirty}`);
+
+  if (fetchedQ1.status !== 'New Quotation Shared') {
+    throw new Error(`Expected default status 'New Quotation Shared', got ${fetchedQ1.status}`);
+  }
+  const countBeforeStatusUpdate = getAllQuotations().length;
+  for (const st of QUOTATION_STATUS_OPTIONS) {
+    const updated = updateQuotationStatus(fetchedQ1.id, st);
+    if (!updated || updated.status !== st) {
+      throw new Error(`Status update failed for ${st}`);
+    }
+    const reFetched = getQuotationById(fetchedQ1.id);
+    if (!reFetched || reFetched.status !== st || reFetched.grandTotal !== fetchedQ1.grandTotal || reFetched.items.length !== fetchedQ1.items.length) {
+      throw new Error(`Status persistence or data integrity check failed for ${st}`);
+    }
+  }
+  if (getAllQuotations().length !== countBeforeStatusUpdate) {
+    throw new Error('Updating status must not create a new quotation');
+  }
+  console.log('✓ All 5 quotation status options persisted cleanly without duplicating or altering quotation data.\n');
 
   // 9 & 12: PDF Image Quality, Layout & Information Order
   console.log('--- 9 & 12: PDF HTML Order, Optional Omission & High-Res PDF Generation ---');
@@ -201,7 +239,10 @@ async function runTests() {
     throw new Error('Empty optional fields must not render blank labels in PDF');
   }
 
-  // Verify embedded image in HTML is NOT resized to 300px thumbnail
+  // Verify new logo & official Bosch/Siemens brand styling in HTML
+  if (!htmlWithOpts.includes('header-logo') || !htmlWithOpts.includes('#E20015') || !htmlWithOpts.includes('#009999')) {
+    throw new Error('Expected Haritha logo and official Bosch (#E20015) / Siemens (#009999) styling in HTML');
+  }
   if (!htmlWithOpts.includes('data:image/webp;base64,') && !htmlWithOpts.includes('data:image/png;base64,')) {
     throw new Error('Expected high-resolution embedded image in HTML');
   }

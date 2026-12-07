@@ -9,7 +9,6 @@ import QuotationSummary from '@/components/QuotationSummary';
 import ManualProductModal from '@/components/ManualProductModal';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import { CustomerDetails, DealershipSettings, Quotation, QuotationItem } from '@/lib/types';
-import { buildQuotationPdfFilename } from '@/lib/utils/filename';
 import { CheckCircle2, AlertCircle, Download } from 'lucide-react';
 
 export default function Home() {
@@ -216,7 +215,6 @@ export default function Home() {
             {lastSavedQuotation && (
               <a
                 href={`/api/quotations/${lastSavedQuotation.id}/pdf`}
-                download={buildQuotationPdfFilename(lastSavedQuotation)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-xs font-bold flex items-center space-x-1 transition-colors"

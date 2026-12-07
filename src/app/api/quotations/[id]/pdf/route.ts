@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getQuotationById } from '@/lib/db';
+import { getQuotationById, hasMultipleQuotationsForCustomer } from '@/lib/db';
 import { generateQuotationPdf } from '@/lib/pdf/pdfGenerator';
 import { buildQuotationPdfFilename } from '@/lib/utils/filename';
 
@@ -11,7 +11,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
 
     const pdfBuffer = await generateQuotationPdf(quotation);
-    const filename = buildQuotationPdfFilename(quotation);
+    const hasMultiple = hasMultipleQuotationsForCustomer(quotation.customer.name);
+    const filename = buildQuotationPdfFilename(quotation, hasMultiple);
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,
