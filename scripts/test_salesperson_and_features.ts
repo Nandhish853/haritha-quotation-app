@@ -253,6 +253,16 @@ async function runTests() {
     throw new Error('Expected high-resolution embedded image in HTML');
   }
 
+  // Verify BrandBadge UI component uses official embedded Bosch/Siemens SVG logos instead of the old H-circle SVG
+  const brandBadgeSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'BrandBadge.tsx'), 'utf-8');
+  if (
+    !brandBadgeSrc.includes('BOSCH_LOGO_SVG_B64') ||
+    !brandBadgeSrc.includes('SIEMENS_LOGO_SVG_B64') ||
+    brandBadgeSrc.includes('M8.5 7.2v9.6')
+  ) {
+    throw new Error('Expected BrandBadge.tsx to render official embedded Bosch and Siemens SVG logos without H-circle SVG');
+  }
+
   const pdfBuffer = await generateQuotationPdf(fetchedQ1);
   const outPdf = path.join(__dirname, '..', 'test_features_quotation.pdf');
   fs.writeFileSync(outPdf, pdfBuffer);
