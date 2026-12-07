@@ -239,9 +239,15 @@ async function runTests() {
     throw new Error('Empty optional fields must not render blank labels in PDF');
   }
 
-  // Verify new logo & official Bosch/Siemens brand styling in HTML
-  if (!htmlWithOpts.includes('header-logo') || !htmlWithOpts.includes('#E20015') || !htmlWithOpts.includes('#009999')) {
-    throw new Error('Expected Haritha logo and official Bosch (#E20015) / Siemens (#009999) styling in HTML');
+  // Verify new logo, official Bosch/Siemens logo assets, tight spacing, and exact instruction line in HTML
+  if (
+    !htmlWithOpts.includes('header-logo') ||
+    !htmlWithOpts.includes('brand-logo-bosch') ||
+    !htmlWithOpts.includes('brand-logo-siemens') ||
+    htmlWithOpts.includes('justify-content: space-between;\n      min-height: 279mm;') ||
+    !htmlWithOpts.includes('Prices are generated automatically. Please verify with the store.')
+  ) {
+    throw new Error('Expected Haritha logo, official Bosch/Siemens logos, compact spacing, and exact store verification note in HTML');
   }
   if (!htmlWithOpts.includes('data:image/webp;base64,') && !htmlWithOpts.includes('data:image/png;base64,')) {
     throw new Error('Expected high-resolution embedded image in HTML');

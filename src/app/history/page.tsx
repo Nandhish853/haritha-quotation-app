@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Navigation from '@/components/Navigation';
 import BrandBadge from '@/components/BrandBadge';
-import { Quotation } from '@/lib/types';
+import QuotationStatusBadge from '@/components/QuotationStatusBadge';
+import { Quotation, QuotationStatus } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
 import { Search, Download, Copy, Trash2, FileText, Loader2, FolderOpen } from 'lucide-react';
@@ -14,16 +15,17 @@ export default function QuotationHistoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchQuotations();
   }, []);
 
-  const fetchQuotations = async (q?: string) => {
-    setLoading(true);
+  const fetchQuotations = async (q?: string, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const url = q ? `/api/quotations?q=${encodeURIComponent(q)}` : '/api/quotations';
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (data.quotations) {
         setQuotations(data.quotations);
@@ -31,7 +33,31 @@ export default function QuotationHistoryPage() {
     } catch (e) {
       console.error('Error fetching quotations:', e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+    }
+  };
+
+  const handleStatusChange = async (quotationId: string, newStatus: QuotationStatus) => {
+    setUpdatingStatusId(quotationId);
+    try {
+      const res = await fetch(`/api/quotations/${quotationId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.quotation) {
+        setQuotations((prev) =>
+          prev.map((q) => (q.id === quotationId ? { ...q, status: data.quotation.status, updatedAt: data.quotation.updatedAt } : q))
+        );
+        await fetchQuotations(searchQuery || undefined, true);
+      } else {
+        alert(data.error || 'Failed to update quotation status.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Error updating quotation status.');
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -181,8 +207,9 @@ export default function QuotationHistoryPage() {
                     <th className="py-3 px-3 w-28">Quotation No</th>
                     <th className="py-3 px-3 w-24">Date</th>
                     <th className="py-3 px-3 min-w-[110px]">Store</th>
-                    <th className="py-3 px-3 min-w-[140px]">Sales Person</th>
-                    <th className="py-3 px-3 min-w-[160px]">Customer</th>
+                    <th className="py-3 px-3 min-w-[130px]">Sales Person</th>
+                    <th className="py-3 px-3 min-w-[155px]">Status</th>
+                    <th className="py-3 px-3 min-w-[150px]">Customer</th>
                     <th className="py-3 px-3 min-w-[180px]">Appliances</th>
                     <th className="py-3 px-3 text-right w-24">Total MRP</th>
                     <th className="py-3 px-3 text-right w-28">Grand Total</th>
@@ -199,10 +226,7 @@ export default function QuotationHistoryPage() {
                     <tr key={q.id} className="hover:bg-slate-50/80 transition-colors">
                       {/* Quotation No */}
                       <td className="py-3 px-3 font-mono font-bold text-red-600 text-xs">
-                        <div>{q.quotationNumber}</div>
-                        <div className="font-sans text-[10px] font-semibold text-blue-700 mt-0.5">
-                          {q.status || 'New Quotation Shared'}
-                        </div>
+                        {q.quotationNumber}
                       </td>
 
                       {/* Date */}
@@ -230,6 +254,16 @@ export default function QuotationHistoryPage() {
                         {q.quotationCreatedBy && (
                           <div className="text-[10px] text-slate-500">By: {q.quotationCreatedBy}</div>
                         )}
+                      </td>
+
+                      {/* Quotation Status */}
+                      <td className="py-3 px-3">
+                        <QuotationStatusBadge
+                          ariaLabel={`Status for ${q.quotationNumber}`}
+                          status={q.status}
+                          loading={updatingStatusId === q.id}
+                          onChange={(newStatus) => handleStatusChange(q.id, newStatus)}
+                        />
                       </td>
 
                       {/* Customer */}

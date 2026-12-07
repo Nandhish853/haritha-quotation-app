@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Navigation from '@/components/Navigation';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
-import { DealershipSettings, QUOTATION_STATUS_OPTIONS, Quotation, QuotationStatus } from '@/lib/types';
+import QuotationStatusBadge from '@/components/QuotationStatusBadge';
+import { DealershipSettings, Quotation, QuotationStatus } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
 import {
@@ -50,17 +51,20 @@ export default function SalesPersonHistoryPage() {
     fetchData();
   }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [qRes, sRes] = await Promise.all([
-        fetch('/api/quotations'),
-        fetch('/api/settings'),
+        fetch('/api/quotations', { cache: 'no-store' }),
+        fetch('/api/settings', { cache: 'no-store' }),
       ]);
       const qData = await qRes.json();
       const sData = await sRes.json();
       if (qData.quotations) {
         setQuotations(qData.quotations);
+        setPreviewQuotation((cur) =>
+          cur ? qData.quotations.find((x: Quotation) => x.id === cur.id) || cur : null
+        );
       }
       if (sData.settings) {
         setSettings(sData.settings);
@@ -68,7 +72,7 @@ export default function SalesPersonHistoryPage() {
     } catch (e) {
       console.error('Error loading sales person quotation history:', e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -181,7 +185,11 @@ export default function SalesPersonHistoryPage() {
         setQuotations((prev) =>
           prev.map((q) => (q.id === quotationId ? { ...q, status: data.quotation.status, updatedAt: data.quotation.updatedAt } : q))
         );
+        setPreviewQuotation((cur) =>
+          cur && cur.id === quotationId ? { ...cur, status: data.quotation.status, updatedAt: data.quotation.updatedAt } : cur
+        );
         setStatusFeedback({ id: quotationId, text: `Saved: ${data.quotation.status}`, type: 'success' });
+        await fetchData(true);
         setTimeout(() => {
           setStatusFeedback((cur) => (cur?.id === quotationId ? null : cur));
         }, 2500);
@@ -192,22 +200,6 @@ export default function SalesPersonHistoryPage() {
       setStatusFeedback({ id: quotationId, text: err.message || 'Error updating status', type: 'error' });
     } finally {
       setUpdatingStatusId(null);
-    }
-  };
-
-  const getStatusSelectClasses = (status?: string) => {
-    switch (status) {
-      case 'Order Taken':
-        return 'bg-emerald-50 text-emerald-800 border-emerald-300';
-      case 'Still Follow Up':
-        return 'bg-amber-50 text-amber-800 border-amber-300';
-      case 'Cold':
-        return 'bg-slate-100 text-slate-700 border-slate-300';
-      case 'Lost':
-        return 'bg-red-50 text-red-800 border-red-300';
-      case 'New Quotation Shared':
-      default:
-        return 'bg-blue-50 text-blue-800 border-blue-300';
     }
   };
 
@@ -397,9 +389,6 @@ export default function SalesPersonHistoryPage() {
                               const hasMultiple = (customerCountMap.get(custKey) || 0) > 1;
                               const pdfFilename = buildQuotationPdfFilename(q, hasMultiple);
                               const followUp = formatFollowUpDate(q.nextFollowUpDate);
-                              const currentStatus = (QUOTATION_STATUS_OPTIONS as readonly string[]).includes(String(q.status))
-                                ? String(q.status)
-                                : 'New Quotation Shared';
                               return (
                                 <div
                                   key={q.id}
@@ -444,26 +433,14 @@ export default function SalesPersonHistoryPage() {
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-                                    {/* Per-Quotation Status Dropdown */}
+                                    {/* Per-Quotation Status Dropdown Badge */}
                                     <div className="flex flex-col items-start sm:items-end">
-                                      <div className="flex items-center space-x-1.5">
-                                        <span className="text-[10px] font-semibold text-slate-500 uppercase">Status:</span>
-                                        <select
-                                          aria-label={`Status for ${q.quotationNumber}`}
-                                          value={currentStatus}
-                                          disabled={updatingStatusId === q.id}
-                                          onChange={(e) => handleStatusChange(q.id, e.target.value as QuotationStatus)}
-                                          className={`px-2 py-1 text-[11px] font-bold rounded border focus:outline-none focus:ring-1 focus:ring-slate-800 transition-colors ${getStatusSelectClasses(
-                                            currentStatus
-                                          )} disabled:opacity-60`}
-                                        >
-                                          {QUOTATION_STATUS_OPTIONS.map((opt) => (
-                                            <option key={opt} value={opt} className="bg-white text-slate-900 font-medium">
-                                              {opt}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
+                                      <QuotationStatusBadge
+                                        ariaLabel={`Status for ${q.quotationNumber}`}
+                                        status={q.status}
+                                        loading={updatingStatusId === q.id}
+                                        onChange={(newStatus) => handleStatusChange(q.id, newStatus)}
+                                      />
                                       {statusFeedback?.id === q.id && (
                                         <span
                                           className={`text-[10px] font-semibold mt-0.5 ${
@@ -527,6 +504,9 @@ export default function SalesPersonHistoryPage() {
           items={previewQuotation.items}
           settings={settings}
           quotationNumber={previewQuotation.quotationNumber}
+          status={previewQuotation.status}
+          onStatusChange={(newStatus) => handleStatusChange(previewQuotation.id, newStatus)}
+          statusUpdating={updatingStatusId === previewQuotation.id}
         />
       )}
     </div>

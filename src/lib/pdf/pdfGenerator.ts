@@ -8,6 +8,14 @@ import { formatINR, numberToWordsINR } from '../utils/currency';
 import { formatFollowUpDate } from '../utils/filename';
 import { NOTO_SANS_REGULAR_B64, NOTO_SANS_BOLD_B64 } from '../fonts/notoSansBase64';
 import { HARITHA_LOGO_PNG_B64 } from '../assets/harithaLogoBase64';
+import {
+  BOSCH_LOGO_SVG_B64,
+  SIEMENS_LOGO_SVG_B64,
+  BOSCH_LOGO_PNG_B64,
+  SIEMENS_LOGO_PNG_B64,
+  BOSCH_LOGO_ASPECT,
+  SIEMENS_LOGO_ASPECT,
+} from '../assets/brandLogosBase64';
 
 interface EmbeddedImageData {
   htmlDataUrl: string;
@@ -127,16 +135,10 @@ async function fetchHighQualityImage(url?: string | null, itemCount: number = 1)
 function renderBrandBadgeHtml(brand: string): string {
   const upper = String(brand || '').toUpperCase().trim();
   if (upper === 'BOSCH') {
-    return `<span class="brand-badge brand-bosch">
-      <svg viewBox="0 0 24 24" width="11" height="11" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true">
-        <circle cx="12" cy="12" r="10.2" fill="none" stroke="#E20015" stroke-width="2" />
-        <path d="M8.5 7.2v9.6M15.5 7.2v9.6M8.5 12h7" stroke="#E20015" stroke-width="2" stroke-linecap="round" />
-      </svg>
-      <span>BOSCH</span>
-    </span>`;
+    return `<div class="brand-logo-wrap"><img src="${BOSCH_LOGO_SVG_B64}" alt="BOSCH" class="brand-logo-img brand-logo-bosch" /><span class="sr-only">BOSCH</span></div>`;
   }
   if (upper === 'SIEMENS') {
-    return `<span class="brand-badge brand-siemens">SIEMENS</span>`;
+    return `<div class="brand-logo-wrap"><img src="${SIEMENS_LOGO_SVG_B64}" alt="SIEMENS" class="brand-logo-img brand-logo-siemens" /><span class="sr-only">SIEMENS</span></div>`;
   }
   return `<span class="brand-badge">${escapeHtml(upper || 'OTHER')}</span>`;
 }
@@ -229,8 +231,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      min-height: 279mm;
+      gap: 4px;
     }
     .top-content {
       width: 100%;
@@ -386,11 +387,41 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
     .col-price { width: 8.5%; text-align: right; font-weight: 700; font-size: 8.5px; color: #0f172a; padding-right: 5px !important; white-space: nowrap; }
     .col-total { width: 8%; text-align: right; font-weight: 800; font-size: 9px; color: #0f172a; background-color: #f8fafc; padding-right: 6px !important; white-space: nowrap; }
 
+    .brand-logo-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 2px 2px;
+    }
+    .brand-logo-img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+    .brand-logo-bosch {
+      max-height: 14px;
+    }
+    .brand-logo-siemens {
+      max-height: 10.5px;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
     .brand-badge {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 3px;
       padding: 2px 6px;
       font-size: 7.5px;
       font-weight: 900;
@@ -401,19 +432,6 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       border-radius: 3px;
       text-transform: uppercase;
       line-height: 1;
-    }
-    .brand-bosch {
-      background: #ffffff;
-      color: #E20015;
-      border: 1px solid #fecaca;
-      letter-spacing: 0.6px;
-    }
-    .brand-siemens {
-      background: #ffffff;
-      color: #009999;
-      border: 1px solid #99f6e4;
-      letter-spacing: 0.9px;
-      font-size: 7.2px;
     }
     .img-box {
       width: 48px;
@@ -688,6 +706,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       <div class="notes-item">7. Subjected to Bangalore jurisdiction</div>
       <div class="notes-item">8. Transportation Extra</div>
       <div class="notes-item">9. Quotation valid for 7days only</div>
+      <div class="notes-item">10. Prices are generated automatically. Please verify with the store.</div>
 
       <!-- Signature Area -->
       <div class="signature-row">
@@ -1009,42 +1028,29 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
     didDrawCell: (data) => {
       if (data.section === 'body' && data.column.index === 1) {
         const brandVal = String(quotation.items[data.row.index]?.brand || 'OTHER').toUpperCase().trim();
-        const pillW = 16;
-        const pillH = 6.2;
-        const px = data.cell.x + (data.cell.width - pillW) / 2;
-        const py = data.cell.y + (data.cell.height - pillH) / 2;
 
-        if (brandVal === 'BOSCH') {
-          doc.setFillColor(255, 255, 255);
-          doc.setDrawColor(254, 202, 202);
-          doc.setLineWidth(0.25);
-          doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'FD');
-
-          // Miniature Bosch armature symbol in Bosch Red (#E20015)
-          const cx = px + 2.9;
-          const cy = py + pillH / 2;
-          doc.setDrawColor(226, 0, 21);
-          doc.setLineWidth(0.32);
-          doc.circle(cx, cy, 1.35, 'S');
-          doc.line(cx - 0.55, cy - 0.85, cx - 0.55, cy + 0.85);
-          doc.line(cx + 0.55, cy - 0.85, cx + 0.55, cy + 0.85);
-          doc.line(cx - 0.55, cy, cx + 0.55, cy);
-
-          doc.setFont('NotoSans', 'bold');
-          doc.setFontSize(6.6);
-          doc.setTextColor(226, 0, 21);
-          doc.text('BOSCH', cx + 2.1, cy + 0.85);
-        } else if (brandVal === 'SIEMENS') {
-          doc.setFillColor(255, 255, 255);
-          doc.setDrawColor(153, 246, 228);
-          doc.setLineWidth(0.25);
-          doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'FD');
-
-          doc.setFont('NotoSans', 'bold');
-          doc.setFontSize(6.2);
-          doc.setTextColor(0, 153, 153);
-          doc.text('SIEMENS', data.cell.x + data.cell.width / 2, py + pillH / 2 + 0.8, { align: 'center' });
+        if (brandVal === 'BOSCH' || brandVal === 'SIEMENS') {
+          try {
+            const isBosch = brandVal === 'BOSCH';
+            const logoData = isBosch ? BOSCH_LOGO_PNG_B64 : SIEMENS_LOGO_PNG_B64;
+            const aspect = isBosch ? BOSCH_LOGO_ASPECT : SIEMENS_LOGO_ASPECT;
+            const maxW = Math.max(4, data.cell.width - 2.4);
+            const maxH = Math.max(2, data.cell.height - 3);
+            let drawW = maxW;
+            let drawH = drawW / aspect;
+            if (drawH > maxH) {
+              drawH = maxH;
+              drawW = drawH * aspect;
+            }
+            const lx = data.cell.x + (data.cell.width - drawW) / 2;
+            const ly = data.cell.y + (data.cell.height - drawH) / 2;
+            doc.addImage(logoData, 'PNG', lx, ly, drawW, drawH, undefined, 'SLOW');
+          } catch (e) {}
         } else {
+          const pillW = 15.5;
+          const pillH = 6;
+          const px = data.cell.x + (data.cell.width - pillW) / 2;
+          const py = data.cell.y + (data.cell.height - pillH) / 2;
           doc.setFillColor(30, 41, 59);
           doc.roundedRect(px, py, pillW, pillH, 0.8, 0.8, 'F');
           doc.setFont('NotoSans', 'bold');
@@ -1079,7 +1085,7 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   });
 
   let finalY = (doc as any).lastAutoTable.finalY + 2.5;
-  if (finalY > pageHeight - 65) {
+  if (finalY > pageHeight - 69) {
     doc.addPage();
     finalY = margin + 5;
   }
@@ -1118,7 +1124,7 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   // 4. Notes and Bank Details Section
   doc.setFillColor(250, 251, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(margin, finalY, contentWidth, 43, 1, 1, 'FD');
+  doc.roundedRect(margin, finalY, contentWidth, 46.5, 1, 1, 'FD');
 
   doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7.5);
@@ -1151,6 +1157,7 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   doc.text('7. Subjected to Bangalore jurisdiction', margin + 3, n2Y + 7.8);
   doc.text('8. Transportation Extra', margin + 3, n2Y + 10.4);
   doc.text('9. Quotation valid for 7days only', margin + 3, n2Y + 13);
+  doc.text('10. Prices are generated automatically. Please verify with the store.', margin + 3, n2Y + 15.6);
 
   // Signatory
   doc.setFont('NotoSans', 'bold');

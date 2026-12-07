@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { deleteQuotation, getQuotationById, updateQuotationStatus } from '@/lib/db';
 import { QUOTATION_STATUS_OPTIONS, QuotationStatus } from '@/lib/types';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const quotation = getQuotationById(params.id);

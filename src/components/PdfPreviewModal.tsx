@@ -2,11 +2,12 @@
 
 import React from 'react';
 import { X, Printer, Download, Image as ImageIcon } from 'lucide-react';
-import { CustomerDetails, DealershipSettings, QuotationItem } from '@/lib/types';
+import { CustomerDetails, DealershipSettings, QuotationItem, QuotationStatus } from '@/lib/types';
 import { calculateQuotationTotals } from '@/lib/utils/calculations';
 import { formatINR, numberToWordsINR } from '@/lib/utils/currency';
 import { formatFollowUpDate } from '@/lib/utils/filename';
 import BrandBadge from '@/components/BrandBadge';
+import QuotationStatusBadge from '@/components/QuotationStatusBadge';
 
 interface PdfPreviewModalProps {
   isOpen: boolean;
@@ -16,6 +17,9 @@ interface PdfPreviewModalProps {
   items: QuotationItem[];
   settings: DealershipSettings;
   quotationNumber: string;
+  status?: string;
+  onStatusChange?: (newStatus: QuotationStatus) => void;
+  statusUpdating?: boolean;
 }
 
 export default function PdfPreviewModal({
@@ -26,6 +30,9 @@ export default function PdfPreviewModal({
   items,
   settings,
   quotationNumber,
+  status,
+  onStatusChange,
+  statusUpdating = false,
 }: PdfPreviewModalProps) {
   if (!isOpen) return null;
 
@@ -48,6 +55,14 @@ export default function PdfPreviewModal({
           <div className="flex items-center space-x-2">
             <span className="font-bold text-sm">Customer Quotation Preview</span>
             <span className="text-xs text-slate-400 font-mono">({quotationNumber})</span>
+            {status && (
+              <QuotationStatusBadge
+                status={status}
+                onChange={onStatusChange}
+                loading={statusUpdating}
+                ariaLabel={`Preview status for ${quotationNumber}`}
+              />
+            )}
           </div>
           <div className="flex items-center space-x-2">
             <button
@@ -81,7 +96,7 @@ export default function PdfPreviewModal({
           {/* A4 Sheet Simulation (194mm printable area) */}
           <div
             id="quotation-print-area"
-            className="w-full max-w-[210mm] min-h-[297mm] bg-white p-6 sm:p-8 shadow-md rounded border border-slate-300 flex flex-col justify-between text-slate-900 font-sans"
+            className="w-full max-w-[210mm] bg-white p-6 sm:p-8 shadow-md rounded border border-slate-300 flex flex-col gap-3 text-slate-900 font-sans"
             style={{ fontSize: '9.5px', lineHeight: '1.35' }}
           >
             <div>
@@ -299,6 +314,7 @@ export default function PdfPreviewModal({
                 <div>7. Subjected to Bangalore jurisdiction</div>
                 <div>8. Transportation Extra</div>
                 <div>9. Quotation valid for 7days only</div>
+                <div>10. Prices are generated automatically. Please verify with the store.</div>
               </div>
 
               <div className="text-right mt-2 pt-1.5 border-t border-slate-200">

@@ -87,7 +87,8 @@ function initSchema(database: Database.Database) {
     "Prices may vary from time to time , subjected to billing date .",
     "Subjected to Bangalore jurisdiction",
     "Transportation Extra",
-    "Quotation valid for 7days only"
+    "Quotation valid for 7days only",
+    "Prices are generated automatically. Please verify with the store."
   ]);
 
   const existingSettings = database.prepare('SELECT id FROM settings WHERE id = 1').get();
