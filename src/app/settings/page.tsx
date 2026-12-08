@@ -22,6 +22,8 @@ import {
   Plus,
   Trash2,
   ShieldAlert,
+  Lock,
+  Mail,
 } from 'lucide-react';
 
 export default function SettingsPage() {
@@ -33,10 +35,25 @@ export default function SettingsPage() {
   const [newSpName, setNewSpName] = useState('');
   const [spBusy, setSpBusy] = useState(false);
 
-  // Per-account credential reset form state (write-only; never stores or displays existing passwords)
+  // Store-only credential reset form state (write-only; never stores or displays existing passwords)
   const [credDrafts, setCredDrafts] = useState<Record<string, { username: string; password: string }>>({});
   const [credStatus, setCredStatus] = useState<{ id: string; text: string; type: 'success' | 'error' } | null>(null);
   const [savingCredId, setSavingCredId] = useState<string | null>(null);
+
+  // Admin self-service password change state
+  const [ownCurrentPw, setOwnCurrentPw] = useState('');
+  const [ownNewPw, setOwnNewPw] = useState('');
+  const [ownConfirmPw, setOwnConfirmPw] = useState('');
+  const [ownPwBusy, setOwnPwBusy] = useState(false);
+  const [ownPwFeedback, setOwnPwFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  // Admin self-service recovery configuration state
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryKeyDraft, setRecoveryKeyDraft] = useState('');
+  const [recoveryCurrentPw, setRecoveryCurrentPw] = useState('');
+  const [hasRecoveryKey, setHasRecoveryKey] = useState(false);
+  const [recoveryCfgBusy, setRecoveryCfgBusy] = useState(false);
+  const [recoveryCfgFeedback, setRecoveryCfgFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -60,14 +77,16 @@ export default function SettingsPage() {
   const fetchAllAdminData = async () => {
     setLoading(true);
     try {
-      const [sRes, cRes, spRes] = await Promise.all([
+      const [sRes, cRes, spRes, recRes] = await Promise.all([
         fetch('/api/settings', { cache: 'no-store' }),
         fetch('/api/admin/credentials', { cache: 'no-store' }),
         fetch(`/api/sales-persons?storeId=${encodeURIComponent(selectedSpStore)}`, { cache: 'no-store' }),
+        fetch('/api/admin/recovery-config', { cache: 'no-store' }),
       ]);
       const sData = await sRes.json();
       const cData = await cRes.json();
       const spData = await spRes.json();
+      const recData = await recRes.json();
 
       if (sData.settings) {
         setSettings(sData.settings);
@@ -84,10 +103,77 @@ export default function SettingsPage() {
       if (Array.isArray(spData.salesPersons)) {
         setSalesPersons(spData.salesPersons);
       }
+      if (recRes.ok) {
+        setRecoveryEmail(recData.recoveryEmail || '');
+        setHasRecoveryKey(!!recData.hasRecoveryKey);
+      }
     } catch (e) {
       console.error('Error fetching admin settings:', e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOwnPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOwnPwFeedback(null);
+    if (ownNewPw !== ownConfirmPw) {
+      setOwnPwFeedback({ text: 'New password and confirmation do not match.', type: 'error' });
+      return;
+    }
+    setOwnPwBusy(true);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: ownCurrentPw, newPassword: ownNewPw }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setOwnCurrentPw('');
+        setOwnNewPw('');
+        setOwnConfirmPw('');
+        setOwnPwFeedback({ text: data.message || 'Password updated successfully.', type: 'success' });
+      } else {
+        setOwnPwFeedback({ text: data.error || 'Failed to change password.', type: 'error' });
+      }
+    } catch (err: any) {
+      setOwnPwFeedback({ text: err.message || 'Error changing password.', type: 'error' });
+    } finally {
+      setOwnPwBusy(false);
+    }
+  };
+
+  const handleSaveRecoveryConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecoveryCfgFeedback(null);
+    setRecoveryCfgBusy(true);
+    try {
+      const res = await fetch('/api/admin/recovery-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: recoveryCurrentPw,
+          recoveryEmail: recoveryEmail.trim(),
+          recoveryKey: recoveryKeyDraft.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setRecoveryCurrentPw('');
+        setRecoveryKeyDraft('');
+        setHasRecoveryKey(!!data.hasRecoveryKey);
+        setRecoveryCfgFeedback({
+          text: 'Administrator recovery email & key saved securely.',
+          type: 'success',
+        });
+      } else {
+        setRecoveryCfgFeedback({ text: data.error || 'Failed to save recovery configuration.', type: 'error' });
+      }
+    } catch (err: any) {
+      setRecoveryCfgFeedback({ text: err.message || 'Error saving recovery configuration.', type: 'error' });
+    } finally {
+      setRecoveryCfgBusy(false);
     }
   };
 
@@ -272,14 +358,166 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Store Login Credentials Configuration (Admin Only) */}
+        {/* My Admin Account Security: Change Own Password & Configure Self-Recovery */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Change My Password */}
+          <form
+            onSubmit={handleOwnPasswordChange}
+            className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center space-x-2 font-semibold text-slate-800 text-sm">
+                <Lock className="w-4 h-4 text-red-600" />
+                <span>Change My Admin Password</span>
+              </div>
+              <span className="text-[11px] font-mono text-slate-500">{user.username}</span>
+            </div>
+
+            {ownPwFeedback && (
+              <div
+                className={`p-2.5 rounded text-xs font-semibold border ${
+                  ownPwFeedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-red-50 text-red-800 border-red-200'
+                }`}
+              >
+                {ownPwFeedback.text}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Current Password</label>
+              <input
+                type="password"
+                value={ownCurrentPw}
+                onChange={(e) => setOwnCurrentPw(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                New Password (min 8 chars, upper, lower, number)
+              </label>
+              <input
+                type="password"
+                value={ownNewPw}
+                onChange={(e) => setOwnNewPw(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Confirm New Password</label>
+              <input
+                type="password"
+                value={ownConfirmPw}
+                onChange={(e) => setOwnConfirmPw(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={ownPwBusy}
+              className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded transition-colors disabled:opacity-50"
+            >
+              {ownPwBusy ? 'Updating Password...' : 'Update My Password'}
+            </button>
+          </form>
+
+          {/* Configure My Admin Recovery */}
+          <form
+            onSubmit={handleSaveRecoveryConfig}
+            className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center space-x-2 font-semibold text-slate-800 text-sm">
+                <Mail className="w-4 h-4 text-blue-600" />
+                <span>My Admin Recovery Settings</span>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  hasRecoveryKey
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {hasRecoveryKey ? 'Recovery Key Active' : 'Key Not Set'}
+              </span>
+            </div>
+
+            {recoveryCfgFeedback && (
+              <div
+                className={`p-2.5 rounded text-xs font-semibold border ${
+                  recoveryCfgFeedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-red-50 text-red-800 border-red-200'
+                }`}
+              >
+                {recoveryCfgFeedback.text}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Recovery Email</label>
+              <input
+                type="email"
+                value={recoveryEmail}
+                onChange={(e) => setRecoveryEmail(e.target.value)}
+                placeholder="admin@harithaenterprises.in"
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Personal Recovery Key (min 8 chars; leave blank to keep current)
+              </label>
+              <input
+                type="password"
+                value={recoveryKeyDraft}
+                onChange={(e) => setRecoveryKeyDraft(e.target.value)}
+                placeholder={hasRecoveryKey ? '•••••••• (saved)' : 'Enter secret recovery key'}
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Current Admin Password (Required to confirm)
+              </label>
+              <input
+                type="password"
+                value={recoveryCurrentPw}
+                onChange={(e) => setRecoveryCurrentPw(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={recoveryCfgBusy}
+              className="w-full py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded transition-colors disabled:opacity-50"
+            >
+              {recoveryCfgBusy ? 'Saving Recovery Config...' : 'Save Recovery Settings'}
+            </button>
+          </form>
+        </section>
+
+        {/* Store Login Credentials Configuration (Store Accounts Only — Never Other Admins) */}
         <section className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center space-x-2 font-semibold text-slate-800 text-sm">
               <KeyRound className="w-4 h-4 text-red-600" />
               <span>Store Login Credentials Management</span>
             </div>
-            <span className="text-[11px] text-slate-500">Passwords are scrypt-hashed and never displayed</span>
+            <span className="text-[11px] text-slate-500">Store accounts only • scrypt-hashed and never displayed</span>
           </div>
 
           <div className="space-y-2.5">
@@ -322,7 +560,7 @@ export default function SettingsPage() {
                           [acc.id]: { ...draft, password: e.target.value },
                         }))
                       }
-                      placeholder="Min 6 characters"
+                      placeholder="Min 8 chars, upper, lower & number"
                       className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-900"
                     />
                   </div>

@@ -39,6 +39,45 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 /**
+ * Validates password complexity requirements for admin and store password updates.
+ */
+export function validatePasswordStrength(password: string): string | null {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must not exceed 128 characters.';
+  }
+  if (!/[A-Z]/.test(password)) {
+    return 'Password must include at least one uppercase letter.';
+  }
+  if (!/[a-z]/.test(password)) {
+    return 'Password must include at least one lowercase letter.';
+  }
+  if (!/[0-9]/.test(password)) {
+    return 'Password must include at least one number.';
+  }
+  return null;
+}
+
+/**
+ * Hashes a plaintext token using SHA-256 (for single-use recovery tokens stored in DB).
+ */
+export function hashRecoveryToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+/**
+ * Timing-safe string comparison helper using SHA-256 digests so lengths never leak.
+ */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const da = crypto.createHash('sha256').update(a).digest();
+  const db = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(da, db);
+}
+
+/**
  * Resolves bootstrap password from environment variable first, falling back to
  * server-only initial per-account passcodes when seeding a brand-new database.
  * Never imported or exposed in frontend code or API responses.

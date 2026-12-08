@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAllStoreAccounts, updateStoreAccountCredentials } from '@/lib/db';
+import {
+  AuthPermissionError,
+  getAllStoreAccounts,
+  resetStoreAccountByAdmin,
+} from '@/lib/db';
 import { requireAdmin } from '@/lib/auth/serverAuth';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +13,8 @@ export async function GET(req: NextRequest) {
     const auth = await requireAdmin(req);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const accounts = getAllStoreAccounts();
+    // Only return STORE accounts for Admin store-reset management (never expose other ADMIN accounts here)
+    const accounts = getAllStoreAccounts('STORE');
     return NextResponse.json({ accounts });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -36,9 +41,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const updated = updateStoreAccountCredentials(accountId, { newUsername, newPassword });
+    const updated = resetStoreAccountByAdmin(auth.user.id, accountId, { newUsername, newPassword });
     return NextResponse.json({ success: true, account: updated });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    const status = error instanceof AuthPermissionError ? error.status : 400;
+    return NextResponse.json({ error: error.message }, { status });
   }
 }

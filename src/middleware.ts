@@ -5,6 +5,15 @@ const PUBLIC_PATHS = new Set(['/login']);
 const PUBLIC_ASSET_PREFIXES = ['/_next/', '/favicon.ico'];
 const PUBLIC_ASSET_EXTENSIONS = ['.png', '.svg', '.jpg', '.jpeg', '.webp', '.ico', '.css', '.js'];
 
+const PUBLIC_AUTH_ROUTES = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/admin-recovery/status',
+  '/api/auth/admin-recovery/request',
+  '/api/auth/admin-recovery/confirm',
+]);
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
@@ -16,8 +25,8 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Allow auth endpoints cleanly
-  if (pathname.startsWith('/api/auth/')) {
+  // Only allow public auth & recovery endpoints; protected endpoints like /api/auth/change-password require session
+  if (PUBLIC_AUTH_ROUTES.has(pathname)) {
     return NextResponse.next();
   }
 

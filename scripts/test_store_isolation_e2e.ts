@@ -110,7 +110,10 @@ async function runApiTests() {
   const adminCredsBody = await adminCredsRes.text();
   assert(!adminCredsBody.includes('password_hash') && !adminCredsBody.includes('scrypt:'), 'Password hashes must never appear in API responses');
   const adminCredsData = JSON.parse(adminCredsBody);
-  assert(adminCredsData.accounts.length >= 6, 'Expected 5 store accounts + admin account');
+  assert(
+    adminCredsData.accounts.length === 5 && adminCredsData.accounts.every((a: any) => a.role === 'STORE'),
+    'Expected strictly the 5 STORE accounts in /api/admin/credentials'
+  );
   console.log('✓ /api/admin/credentials restricted to Admin and returns zero password/hash data.\n');
 
   // D. Fetch Bosch & Siemens product sample & create 1 quotation in EVERY one of the 5 stores

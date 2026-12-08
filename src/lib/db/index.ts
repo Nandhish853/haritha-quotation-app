@@ -16,7 +16,15 @@ import {
   StoreId,
   resolveCanonicalStore,
 } from '../types';
-import { getBootstrapAccountPassword, hashPassword, verifyPassword } from '../auth/password';
+import {
+  getBootstrapAccountPassword,
+  hashPassword,
+  hashRecoveryToken,
+  timingSafeStringEqual,
+  validatePasswordStrength,
+  verifyPassword,
+} from '../auth/password';
+import crypto from 'crypto';
 
 export function normalizeQuotationStatus(raw?: string | null): QuotationStatus {
   const trimmed = (raw || '').trim();
@@ -212,8 +220,38 @@ function initSchema(database: Database.Database) {
       store_name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      recovery_email TEXT,
+      recovery_key_hash TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
+    );
+  `);
+
+  try { database.exec("ALTER TABLE store_accounts ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;"); } catch(e) {}
+  try { database.exec("ALTER TABLE store_accounts ADD COLUMN recovery_email TEXT;"); } catch(e) {}
+  try { database.exec("ALTER TABLE store_accounts ADD COLUMN recovery_key_hash TEXT;"); } catch(e) {}
+
+  // Single-Use Time-Limited Admin Recovery Tokens Table (Stores SHA-256 token hashes only)
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS admin_recovery_tokens (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (account_id) REFERENCES store_accounts (id) ON DELETE CASCADE
+    );
+  `);
+
+  // Rate Limiting Table for Recovery & Sensitive Auth Operations
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS auth_rate_limits (
+      rate_key TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      window_start TEXT NOT NULL,
+      blocked_until TEXT
     );
   `);
 
@@ -244,6 +282,11 @@ function initSchema(database: Database.Database) {
  */
 export function runSafeMigrations(database: Database.Database = getDb()): void {
   const now = new Date().toISOString();
+
+  // Ensure new auth/recovery columns exist even on pre-migration databases
+  try { database.exec('ALTER TABLE store_accounts ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;'); } catch {}
+  try { database.exec('ALTER TABLE store_accounts ADD COLUMN recovery_email TEXT;'); } catch {}
+  try { database.exec('ALTER TABLE store_accounts ADD COLUMN recovery_key_hash TEXT;'); } catch {}
 
   const migrationTx = database.transaction(() => {
     // 1. Migrate quotations to canonical store_id without guessing unidentifiable stores
@@ -278,13 +321,16 @@ export function runSafeMigrations(database: Database.Database = getDb()): void {
     }
 
     // 2. Seed per-store accounts + admin account if missing
-    const accountExists = database.prepare('SELECT id FROM store_accounts WHERE id = ?');
+    const accountExists = database.prepare('SELECT id, recovery_email FROM store_accounts WHERE id = ?');
     const insertAccount = database.prepare(`
-      INSERT INTO store_accounts (id, username, role, store_id, store_name, password_hash, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+      INSERT INTO store_accounts (id, username, role, store_id, store_name, password_hash, is_active, token_version, recovery_email, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
     `);
 
-    if (!accountExists.get('admin')) {
+    const envRecoveryEmail = (process.env.HARITHA_ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase() || null;
+
+    const existingAdmin = accountExists.get('admin') as { id: string; recovery_email?: string | null } | undefined;
+    if (!existingAdmin) {
       insertAccount.run(
         'admin',
         'admin',
@@ -292,9 +338,14 @@ export function runSafeMigrations(database: Database.Database = getDb()): void {
         null,
         'All Stores (Administrator)',
         hashPassword(getBootstrapAccountPassword('admin')),
+        envRecoveryEmail,
         now,
         now
       );
+    } else if (envRecoveryEmail && !existingAdmin.recovery_email) {
+      database
+        .prepare('UPDATE store_accounts SET recovery_email = ? WHERE id = ?')
+        .run(envRecoveryEmail, 'admin');
     }
 
     for (const s of HARITHA_STORES) {
@@ -306,6 +357,7 @@ export function runSafeMigrations(database: Database.Database = getDb()): void {
           s.id,
           s.name,
           hashPassword(getBootstrapAccountPassword(s.id)),
+          null,
           now,
           now
         );
@@ -951,6 +1003,14 @@ export function deleteQuotation(id: string): boolean {
 
 // ---------------- Auth & Store Account Operations ----------------
 
+export class AuthPermissionError extends Error {
+  status: number;
+  constructor(message: string, status: number = 403) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function authenticateStoreAccount(username: string, password: string): AuthUser | null {
   const cleanUser = (username || '').trim().toLowerCase();
   if (!cleanUser || !password) return null;
@@ -970,6 +1030,7 @@ export function authenticateStoreAccount(username: string, password: string): Au
     role: row.role,
     storeId: (row.store_id as StoreId | null) || null,
     storeName: row.store_name,
+    tokenVersion: typeof row.token_version === 'number' ? row.token_version : 1,
   };
 }
 
@@ -984,16 +1045,23 @@ export function getStoreAccountById(id: string): StoreAccountPublic | null {
     storeId: (row.store_id as StoreId | null) || null,
     storeName: row.store_name,
     isActive: row.is_active === 1,
+    tokenVersion: typeof row.token_version === 'number' ? row.token_version : 1,
+    recoveryEmail: row.recovery_email || null,
+    hasRecoveryKey: !!row.recovery_key_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-export function getAllStoreAccounts(): StoreAccountPublic[] {
+export function getAllStoreAccounts(roleFilter?: 'STORE' | 'ADMIN'): StoreAccountPublic[] {
   const database = getDb();
-  const rows = database
-    .prepare("SELECT * FROM store_accounts ORDER BY CASE WHEN role = 'ADMIN' THEN 0 ELSE 1 END, id ASC")
-    .all() as any[];
+  const rows = roleFilter
+    ? (database
+        .prepare('SELECT * FROM store_accounts WHERE role = ? ORDER BY id ASC')
+        .all(roleFilter) as any[])
+    : (database
+        .prepare("SELECT * FROM store_accounts ORDER BY CASE WHEN role = 'ADMIN' THEN 0 ELSE 1 END, id ASC")
+        .all() as any[]);
   return rows.map((row) => ({
     id: row.id,
     username: row.username,
@@ -1001,6 +1069,9 @@ export function getAllStoreAccounts(): StoreAccountPublic[] {
     storeId: (row.store_id as StoreId | null) || null,
     storeName: row.store_name,
     isActive: row.is_active === 1,
+    tokenVersion: typeof row.token_version === 'number' ? row.token_version : 1,
+    recoveryEmail: row.recovery_email || null,
+    hasRecoveryKey: !!row.recovery_key_hash,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));
@@ -1013,38 +1084,435 @@ export function updateStoreAccountCredentials(
   const database = getDb();
   const existing = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(accountId) as any;
   if (!existing) {
-    throw new Error('Store account not found.');
+    throw new AuthPermissionError('Account not found.', 404);
   }
 
   const nextUsername = opts.newUsername ? opts.newUsername.trim().toLowerCase() : existing.username;
   if (!nextUsername || nextUsername.length < 3) {
-    throw new Error('Username must be at least 3 characters.');
+    throw new AuthPermissionError('Username must be at least 3 characters.', 400);
   }
   if (!/^[a-z0-9_.-]+$/.test(nextUsername)) {
-    throw new Error('Username may only contain letters, numbers, dots, underscores, or hyphens.');
+    throw new AuthPermissionError('Username may only contain letters, numbers, dots, underscores, or hyphens.', 400);
   }
 
   const conflict = database
     .prepare('SELECT id FROM store_accounts WHERE LOWER(username) = ? AND id != ?')
     .get(nextUsername, accountId);
   if (conflict) {
-    throw new Error(`Username "${nextUsername}" is already in use by another account.`);
+    throw new AuthPermissionError(`Username "${nextUsername}" is already in use by another account.`, 400);
   }
 
   let nextHash = existing.password_hash;
+  let bumpToken = false;
   if (opts.newPassword !== undefined && opts.newPassword !== '') {
-    if (opts.newPassword.length < 6) {
-      throw new Error('Password must be at least 6 characters.');
+    const pwErr = validatePasswordStrength(opts.newPassword);
+    if (pwErr) {
+      throw new AuthPermissionError(pwErr, 400);
     }
     nextHash = hashPassword(opts.newPassword);
+    bumpToken = true;
   }
 
   const now = new Date().toISOString();
   database
-    .prepare('UPDATE store_accounts SET username = ?, password_hash = ?, updated_at = ? WHERE id = ?')
-    .run(nextUsername, nextHash, now, accountId);
+    .prepare(
+      'UPDATE store_accounts SET username = ?, password_hash = ?, token_version = token_version + ?, updated_at = ? WHERE id = ?'
+    )
+    .run(nextUsername, nextHash, bumpToken ? 1 : 0, now, accountId);
 
   return getStoreAccountById(accountId)!;
+}
+
+/**
+ * Allows an authenticated ADMIN to reset credentials ONLY for a STORE account.
+ * Strictly blocks resetting any ADMIN account (self or other admin).
+ */
+export function resetStoreAccountByAdmin(
+  actingAdminId: string,
+  targetAccountId: string,
+  opts: { newUsername?: string; newPassword?: string }
+): StoreAccountPublic {
+  const database = getDb();
+  const actingAdmin = database
+    .prepare('SELECT id, role, is_active FROM store_accounts WHERE id = ?')
+    .get(actingAdminId) as any;
+
+  if (!actingAdmin || actingAdmin.is_active !== 1 || actingAdmin.role !== 'ADMIN') {
+    throw new AuthPermissionError('Forbidden: Administrator access required.', 403);
+  }
+
+  const target = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(targetAccountId) as any;
+  if (!target) {
+    throw new AuthPermissionError('Target store account not found.', 404);
+  }
+
+  if (target.role !== 'STORE') {
+    throw new AuthPermissionError(
+      'Forbidden: Store credential reset cannot modify ADMIN accounts. Use Change My Password for your own admin account.',
+      403
+    );
+  }
+
+  return updateStoreAccountCredentials(targetAccountId, opts);
+}
+
+/**
+ * Allows an authenticated ADMIN to change ONLY their own password after verifying currentPassword.
+ * Increments token_version to invalidate all prior sessions immediately.
+ */
+export function changeOwnAdminPassword(
+  actingAdminId: string,
+  currentPassword: string,
+  newPassword: string
+): AuthUser {
+  const database = getDb();
+  const account = database
+    .prepare('SELECT * FROM store_accounts WHERE id = ?')
+    .get(actingAdminId) as any;
+
+  if (!account || account.is_active !== 1 || account.role !== 'ADMIN') {
+    throw new AuthPermissionError('Forbidden: Administrator account required.', 403);
+  }
+
+  if (!currentPassword || !verifyPassword(currentPassword, account.password_hash)) {
+    throw new AuthPermissionError('Current password is incorrect.', 401);
+  }
+
+  const pwErr = validatePasswordStrength(newPassword);
+  if (pwErr) {
+    throw new AuthPermissionError(pwErr, 400);
+  }
+
+  if (verifyPassword(newPassword, account.password_hash)) {
+    throw new AuthPermissionError('New password must be different from your current password.', 400);
+  }
+
+  const now = new Date().toISOString();
+  const nextHash = hashPassword(newPassword);
+
+  const tx = database.transaction(() => {
+    database
+      .prepare(
+        "UPDATE store_accounts SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ? AND role = 'ADMIN'"
+      )
+      .run(nextHash, now, actingAdminId);
+    database
+      .prepare('UPDATE admin_recovery_tokens SET used_at = ? WHERE account_id = ? AND used_at IS NULL')
+      .run(now, actingAdminId);
+  });
+  tx();
+
+  const updated = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(actingAdminId) as any;
+  return {
+    id: updated.id,
+    username: updated.username,
+    role: updated.role,
+    storeId: (updated.store_id as StoreId | null) || null,
+    storeName: updated.store_name,
+    tokenVersion: updated.token_version,
+  };
+}
+
+/**
+ * Configures recovery email and optional personal recovery key ONLY for the authenticated ADMIN themselves.
+ */
+export function updateOwnAdminRecoveryConfig(
+  actingAdminId: string,
+  opts: { currentPassword: string; recoveryEmail: string; recoveryKey?: string }
+): StoreAccountPublic {
+  const database = getDb();
+  const account = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(actingAdminId) as any;
+
+  if (!account || account.is_active !== 1 || account.role !== 'ADMIN') {
+    throw new AuthPermissionError('Forbidden: Administrator account required.', 403);
+  }
+  if (!opts.currentPassword || !verifyPassword(opts.currentPassword, account.password_hash)) {
+    throw new AuthPermissionError('Current password is incorrect.', 401);
+  }
+
+  const cleanEmail = (opts.recoveryEmail || '').trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new AuthPermissionError('Please enter a valid recovery email address.', 400);
+  }
+
+  const emailConflict = database
+    .prepare("SELECT id FROM store_accounts WHERE LOWER(recovery_email) = ? AND id != ? AND role = 'ADMIN'")
+    .get(cleanEmail, actingAdminId);
+  if (emailConflict) {
+    throw new AuthPermissionError('This recovery email is already assigned to another admin account.', 400);
+  }
+
+  let nextRecoveryKeyHash = account.recovery_key_hash;
+  if (opts.recoveryKey !== undefined && opts.recoveryKey.trim() !== '') {
+    const cleanKey = opts.recoveryKey.trim();
+    if (cleanKey.length < 8) {
+      throw new AuthPermissionError('Recovery key must be at least 8 characters long.', 400);
+    }
+    nextRecoveryKeyHash = hashPassword(cleanKey);
+  }
+
+  const now = new Date().toISOString();
+  database
+    .prepare(
+      "UPDATE store_accounts SET recovery_email = ?, recovery_key_hash = ?, updated_at = ? WHERE id = ? AND role = 'ADMIN'"
+    )
+    .run(cleanEmail, nextRecoveryKeyHash, now, actingAdminId);
+
+  return getStoreAccountById(actingAdminId)!;
+}
+
+// ---------------- Rate Limiting & Admin Account Recovery ----------------
+
+export function checkAuthRateLimit(
+  rateKey: string,
+  maxAttempts: number = 5,
+  windowMs: number = 15 * 60 * 1000
+): { allowed: boolean; retryAfterSeconds: number } {
+  const database = getDb();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const row = database
+    .prepare('SELECT attempts, window_start, blocked_until FROM auth_rate_limits WHERE rate_key = ?')
+    .get(rateKey) as { attempts: number; window_start: string; blocked_until: string | null } | undefined;
+
+  if (row?.blocked_until) {
+    const blockedMs = new Date(row.blocked_until).getTime();
+    if (blockedMs > nowMs) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((blockedMs - nowMs) / 1000)),
+      };
+    }
+  }
+
+  if (!row || nowMs - new Date(row.window_start).getTime() > windowMs) {
+    database
+      .prepare(
+        `INSERT INTO auth_rate_limits (rate_key, attempts, window_start, blocked_until)
+         VALUES (?, 1, ?, NULL)
+         ON CONFLICT(rate_key) DO UPDATE SET attempts = 1, window_start = excluded.window_start, blocked_until = NULL`
+      )
+      .run(rateKey, nowIso);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  const nextAttempts = row.attempts + 1;
+  if (nextAttempts > maxAttempts) {
+    const blockIso = new Date(nowMs + windowMs).toISOString();
+    database
+      .prepare('UPDATE auth_rate_limits SET attempts = ?, blocked_until = ? WHERE rate_key = ?')
+      .run(nextAttempts, blockIso, rateKey);
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.ceil(windowMs / 1000),
+    };
+  }
+
+  database
+    .prepare('UPDATE auth_rate_limits SET attempts = ? WHERE rate_key = ?')
+    .run(nextAttempts, rateKey);
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export function clearAuthRateLimit(rateKey: string): void {
+  const database = getDb();
+  database.prepare('DELETE FROM auth_rate_limits WHERE rate_key = ?').run(rateKey);
+}
+
+export function getAdminRecoveryAvailability(): {
+  configured: boolean;
+  emailDeliveryConfigured: boolean;
+  keyVerificationConfigured: boolean;
+} {
+  const database = getDb();
+  const hasEmailDelivery = !!(
+    process.env.RESEND_API_KEY?.trim() || process.env.HARITHA_RECOVERY_WEBHOOK_URL?.trim()
+  );
+  const envKeyConfigured = !!(
+    process.env.HARITHA_ADMIN_RECOVERY_KEY?.trim() &&
+    process.env.HARITHA_ADMIN_RECOVERY_EMAIL?.trim()
+  );
+  const dbAdminConfigured = database
+    .prepare(
+      "SELECT COUNT(*) as cnt FROM store_accounts WHERE role = 'ADMIN' AND is_active = 1 AND recovery_email IS NOT NULL AND TRIM(recovery_email) != '' AND recovery_key_hash IS NOT NULL"
+    )
+    .get() as { cnt: number };
+  const dbEmailOnlyConfigured = database
+    .prepare(
+      "SELECT COUNT(*) as cnt FROM store_accounts WHERE role = 'ADMIN' AND is_active = 1 AND recovery_email IS NOT NULL AND TRIM(recovery_email) != ''"
+    )
+    .get() as { cnt: number };
+
+  const keyVerificationConfigured = envKeyConfigured || (dbAdminConfigured?.cnt || 0) > 0;
+  const emailConfiguredWithProvider =
+    hasEmailDelivery &&
+    ((dbEmailOnlyConfigured?.cnt || 0) > 0 || !!process.env.HARITHA_ADMIN_RECOVERY_EMAIL?.trim());
+
+  return {
+    configured: keyVerificationConfigured || emailConfiguredWithProvider,
+    emailDeliveryConfigured: hasEmailDelivery,
+    keyVerificationConfigured,
+  };
+}
+
+/**
+ * Verifies admin recovery identity & ownership strictly against server-side ADMIN records
+ * (never STORE accounts, never client-supplied accountId/role).
+ * Issues a single-use, 15-minute cryptographic recovery token whose SHA-256 hash is persisted.
+ */
+export function issueAdminRecoveryToken(opts: {
+  recoveryIdentity: string;
+  recoverySecret?: string;
+  ttlMinutes?: number;
+}): { verified: boolean; mode: 'EMAIL' | 'RECOVERY_KEY' | 'NONE'; rawToken?: string; recoveryEmail?: string } {
+  const cleanEmail = (opts.recoveryIdentity || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    return { verified: false, mode: 'NONE' };
+  }
+
+  const database = getDb();
+  const hasEmailDelivery = !!(
+    process.env.RESEND_API_KEY?.trim() || process.env.HARITHA_RECOVERY_WEBHOOK_URL?.trim()
+  );
+  const envRecoveryEmail = (process.env.HARITHA_ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase();
+  const envRecoveryKey = (process.env.HARITHA_ADMIN_RECOVERY_KEY || '').trim();
+
+  // Strictly match ADMIN accounts only by recovery email
+  let adminRow = database
+    .prepare(
+      "SELECT * FROM store_accounts WHERE role = 'ADMIN' AND is_active = 1 AND LOWER(TRIM(recovery_email)) = ?"
+    )
+    .get(cleanEmail) as any;
+
+  // Fallback ONLY for primary 'admin' if HARITHA_ADMIN_RECOVERY_EMAIL is set in environment
+  if (!adminRow && envRecoveryEmail && timingSafeStringEqual(cleanEmail, envRecoveryEmail)) {
+    adminRow = database
+      .prepare("SELECT * FROM store_accounts WHERE id = 'admin' AND role = 'ADMIN' AND is_active = 1")
+      .get() as any;
+  }
+
+  if (!adminRow || adminRow.role !== 'ADMIN') {
+    return { verified: false, mode: 'NONE' };
+  }
+
+  const secret = (opts.recoverySecret || '').trim();
+  let ownershipVerified = false;
+  let mode: 'EMAIL' | 'RECOVERY_KEY' = 'RECOVERY_KEY';
+
+  if (hasEmailDelivery && !secret) {
+    ownershipVerified = true;
+    mode = 'EMAIL';
+  } else if (secret) {
+    if (adminRow.recovery_key_hash && verifyPassword(secret, adminRow.recovery_key_hash)) {
+      ownershipVerified = true;
+      mode = 'RECOVERY_KEY';
+    } else if (
+      adminRow.id === 'admin' &&
+      envRecoveryEmail &&
+      envRecoveryKey &&
+      timingSafeStringEqual(cleanEmail, envRecoveryEmail) &&
+      timingSafeStringEqual(secret, envRecoveryKey)
+    ) {
+      ownershipVerified = true;
+      mode = 'RECOVERY_KEY';
+    }
+  }
+
+  if (!ownershipVerified) {
+    return { verified: false, mode: 'NONE' };
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashRecoveryToken(rawToken);
+  const nowMs = Date.now();
+  const ttlMs = (opts.ttlMinutes ?? 15) * 60 * 1000;
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresIso = new Date(nowMs + ttlMs).toISOString();
+
+  const tx = database.transaction(() => {
+    database
+      .prepare('UPDATE admin_recovery_tokens SET used_at = ? WHERE account_id = ? AND used_at IS NULL')
+      .run(nowIso, adminRow.id);
+    database
+      .prepare(
+        'INSERT INTO admin_recovery_tokens (id, account_id, token_hash, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)'
+      )
+      .run(randomUUID(), adminRow.id, tokenHash, expiresIso, nowIso);
+  });
+  tx();
+
+  return {
+    verified: true,
+    mode,
+    rawToken,
+    recoveryEmail: adminRow.recovery_email || envRecoveryEmail || cleanEmail,
+  };
+}
+
+/**
+ * Atomically validates a single-use admin recovery token, updates ONLY the verified ADMIN's password hash,
+ * invalidates the token immediately, and increments token_version to revoke all existing sessions for that admin.
+ */
+export function consumeAdminRecoveryToken(rawToken: string, newPassword: string): void {
+  const cleanToken = (rawToken || '').trim();
+  if (!cleanToken) {
+    throw new AuthPermissionError('Recovery token is required.', 400);
+  }
+
+  const pwErr = validatePasswordStrength(newPassword);
+  if (pwErr) {
+    throw new AuthPermissionError(pwErr, 400);
+  }
+
+  const database = getDb();
+  const tokenHash = hashRecoveryToken(cleanToken);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  const tx = database.transaction(() => {
+    const tokenRow = database
+      .prepare(
+        `SELECT t.id as token_id, t.account_id, t.expires_at, t.used_at, a.role, a.is_active
+         FROM admin_recovery_tokens t
+         JOIN store_accounts a ON a.id = t.account_id
+         WHERE t.token_hash = ?`
+      )
+      .get(tokenHash) as any;
+
+    if (!tokenRow) {
+      throw new AuthPermissionError('Invalid or expired recovery token.', 400);
+    }
+    if (tokenRow.role !== 'ADMIN' || tokenRow.is_active !== 1) {
+      throw new AuthPermissionError('Forbidden: Recovery is restricted to active administrator accounts.', 403);
+    }
+    if (tokenRow.used_at) {
+      throw new AuthPermissionError('This recovery token has already been used.', 400);
+    }
+    if (new Date(tokenRow.expires_at).getTime() <= nowMs) {
+      throw new AuthPermissionError('This recovery token has expired. Please request a new one.', 400);
+    }
+
+    const markUsed = database
+      .prepare('UPDATE admin_recovery_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL')
+      .run(nowIso, tokenRow.token_id);
+    if (markUsed.changes !== 1) {
+      throw new AuthPermissionError('This recovery token has already been used.', 400);
+    }
+
+    database
+      .prepare('UPDATE admin_recovery_tokens SET used_at = ? WHERE account_id = ? AND used_at IS NULL')
+      .run(nowIso, tokenRow.account_id);
+
+    const nextHash = hashPassword(newPassword);
+    database
+      .prepare(
+        "UPDATE store_accounts SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ? AND role = 'ADMIN'"
+      )
+      .run(nextHash, nowIso, tokenRow.account_id);
+  });
+
+  tx();
 }
 
 // ---------------- Store-Specific Sales Persons Operations ----------------

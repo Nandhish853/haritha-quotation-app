@@ -9,6 +9,7 @@ export interface SessionPayload {
   role: UserRole;
   storeId: StoreId | null;
   storeName: string;
+  tokenVersion: number;
   exp: number;
 }
 
@@ -59,6 +60,7 @@ export async function signSessionToken(user: AuthUser): Promise<string> {
     role: user.role,
     storeId: user.storeId,
     storeName: user.storeName,
+    tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 1,
     exp: Date.now() + SESSION_TTL_MS,
   };
   const payloadJson = JSON.stringify(payload);
@@ -111,6 +113,9 @@ export async function verifySessionToken(token?: string | null): Promise<AuthUse
     if (payload.role === 'STORE' && !payload.storeId) {
       return null;
     }
+    if (typeof payload.tokenVersion !== 'number' || payload.tokenVersion < 1) {
+      return null;
+    }
 
     return {
       id: payload.id,
@@ -118,6 +123,7 @@ export async function verifySessionToken(token?: string | null): Promise<AuthUse
       role: payload.role,
       storeId: payload.storeId,
       storeName: payload.storeName,
+      tokenVersion: payload.tokenVersion,
     };
   } catch {
     return null;

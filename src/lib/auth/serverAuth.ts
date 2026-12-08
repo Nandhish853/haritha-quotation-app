@@ -20,12 +20,19 @@ export async function getSessionUser(req?: NextRequest): Promise<AuthUser | null
     return null;
   }
 
+  const dbTokenVersion = typeof account.tokenVersion === 'number' ? account.tokenVersion : 1;
+  const sessionTokenVersion = typeof verified.tokenVersion === 'number' ? verified.tokenVersion : 1;
+  if (dbTokenVersion !== sessionTokenVersion) {
+    return null;
+  }
+
   return {
     id: account.id,
     username: account.username,
     role: account.role,
     storeId: account.storeId,
     storeName: account.storeName,
+    tokenVersion: dbTokenVersion,
   };
 }
 

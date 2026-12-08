@@ -37,6 +37,7 @@ export interface AuthUser {
   role: UserRole;
   storeId: StoreId | null;
   storeName: string;
+  tokenVersion?: number;
 }
 
 export interface StoreAccountPublic {
@@ -46,6 +47,9 @@ export interface StoreAccountPublic {
   storeId: StoreId | null;
   storeName: string;
   isActive: boolean;
+  tokenVersion?: number;
+  recoveryEmail?: string | null;
+  hasRecoveryKey?: boolean;
   createdAt: string;
   updatedAt: string;
 }
