@@ -8,10 +8,12 @@ import QuotationTable from '@/components/QuotationTable';
 import QuotationSummary from '@/components/QuotationSummary';
 import ManualProductModal from '@/components/ManualProductModal';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
-import { CustomerDetails, DealershipSettings, Quotation, QuotationItem } from '@/lib/types';
+import { useCurrentUser } from '@/components/useCurrentUser';
+import { CustomerDetails, DealershipSettings, Quotation, QuotationItem, SalesPerson } from '@/lib/types';
 import { CheckCircle2, AlertCircle, Download } from 'lucide-react';
 
 export default function Home() {
+  const { user } = useCurrentUser();
   const [customer, setCustomer] = useState<CustomerDetails>({
     name: '',
     phone: '',
@@ -24,6 +26,9 @@ export default function Home() {
     referenceArchitectName: '',
     nextFollowUpDate: '',
   });
+
+  const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([]);
+  const [loadingSalesPersons, setLoadingSalesPersons] = useState(false);
 
   const [items, setItems] = useState<QuotationItem[]>([]);
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
@@ -41,6 +46,62 @@ export default function Home() {
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  // Lock store for STORE accounts automatically
+  useEffect(() => {
+    if (user?.role === 'STORE' && user.storeName) {
+      setCustomer((prev) =>
+        prev.store === user.storeName
+          ? prev
+          : {
+              ...prev,
+              store: user.storeName,
+              salesPersonName: '',
+            }
+      );
+    }
+  }, [user]);
+
+  // Fetch store-specific sales persons from backend whenever active store changes
+  useEffect(() => {
+    if (!user) return;
+    const effectiveStore = user.role === 'STORE' ? user.storeId : customer.store;
+    if (!effectiveStore) {
+      setSalesPersons([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSalesPersons(true);
+    const url =
+      user.role === 'ADMIN' && customer.store
+        ? `/api/sales-persons?storeId=${encodeURIComponent(customer.store)}`
+        : '/api/sales-persons';
+
+    fetch(url, { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        const list: SalesPerson[] = Array.isArray(data.salesPersons) ? data.salesPersons : [];
+        setSalesPersons(list);
+        setCustomer((prev) => {
+          if (prev.salesPersonName && !list.some((sp) => sp.name === prev.salesPersonName)) {
+            return { ...prev, salesPersonName: '' };
+          }
+          return prev;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setSalesPersons([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSalesPersons(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, customer.store]);
 
   const fetchSettings = async () => {
     try {
@@ -192,7 +253,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
-      <Navigation />
+      <Navigation user={user} />
 
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
         {/* Success / Info Banner */}
@@ -231,6 +292,9 @@ export default function Home() {
           customer={customer}
           onChange={handleCustomerChange}
           quotationNumber={quotationNumber}
+          user={user}
+          salesPersons={salesPersons}
+          loadingSalesPersons={loadingSalesPersons}
         />
 
         {/* 2. Universal Product Search Card */}
@@ -282,7 +346,7 @@ export default function Home() {
       {/* Simple Footer */}
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
         <p className="font-medium text-slate-700">HARITHA ENTERPRISES — Smart Bosch &amp; Siemens Home Appliance Quotation Generator</p>
-        <p className="text-[11px] text-slate-400 mt-0.5">Whitefield • Battarahalli • Basavanagudi • Automated Official Fetching &amp; Quotation Generator</p>
+        <p className="text-[11px] text-slate-400 mt-0.5">Whitefield • Battarahalli • Basavanagudi • Hoskote • Kolar • Automated Official Fetching &amp; Quotation Generator</p>
       </footer>
     </div>
   );

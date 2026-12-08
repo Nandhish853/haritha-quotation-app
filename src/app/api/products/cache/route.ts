@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllCachedProducts } from '@/lib/db';
 import { searchOfficialProduct } from '@/lib/services/productSearchService';
+import { requireAuth } from '@/lib/auth/serverAuth';
 
-export async function GET() {
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+
     const products = getAllCachedProducts();
     return NextResponse.json({ products });
   } catch (error: any) {
@@ -13,6 +19,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+
     const body = await req.json();
     const { model, brand } = body;
 

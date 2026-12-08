@@ -12,7 +12,8 @@ import QuotationStatusBadge from '@/components/QuotationStatusBadge';
 interface PdfPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onDownloadPdf: () => void;
+  onDownloadPdf?: () => void;
+  hideDownload?: boolean;
   customer: CustomerDetails;
   items: QuotationItem[];
   settings: DealershipSettings;
@@ -26,6 +27,7 @@ export default function PdfPreviewModal({
   isOpen,
   onClose,
   onDownloadPdf,
+  hideDownload = false,
   customer,
   items,
   settings,
@@ -59,28 +61,33 @@ export default function PdfPreviewModal({
               <QuotationStatusBadge
                 status={status}
                 onChange={onStatusChange}
+                readOnly={!onStatusChange}
                 loading={statusUpdating}
                 ariaLabel={`Preview status for ${quotationNumber}`}
               />
             )}
           </div>
           <div className="flex items-center space-x-2">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-semibold flex items-center space-x-1.5 border border-slate-700 transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
-            <button
-              type="button"
-              onClick={onDownloadPdf}
-              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-bold flex items-center space-x-1.5 transition-colors shadow-sm"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download PDF</span>
-            </button>
+            {!hideDownload && (
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-semibold flex items-center space-x-1.5 border border-slate-700 transition-colors"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+            )}
+            {!hideDownload && onDownloadPdf && (
+              <button
+                type="button"
+                onClick={onDownloadPdf}
+                className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-bold flex items-center space-x-1.5 transition-colors shadow-sm"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PDF</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -314,12 +321,7 @@ export default function PdfPreviewModal({
                 <div>7. Subjected to Bangalore jurisdiction</div>
                 <div>8. Transportation Extra</div>
                 <div>9. Quotation valid for 7days only</div>
-                <div>10. Prices are generated automatically. Please verify with the store.</div>
-              </div>
-
-              <div className="text-right mt-2 pt-1.5 border-t border-slate-200">
-                <div className="font-bold text-slate-900 text-[8.5px]">For {settings.companyName || 'HARITHA ENTERPRISES'}</div>
-                <div className="text-[7.5px] text-slate-500 mt-1.5">Authorized Signatory</div>
+                <div>10. This quotation is auto-generated through our website. In case of any technical errors or discrepancies, kindly report them to the store. We regret the inconvenience and appreciate your understanding</div>
               </div>
             </div>
           </div>

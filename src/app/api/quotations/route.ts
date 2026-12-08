@@ -1,17 +1,68 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createQuotation, getAllQuotations, getNextQuotationNumber, getSettings } from '@/lib/db';
-import { Quotation, QuotationItem } from '@/lib/types';
+import {
+  createQuotation,
+  getAllQuotations,
+  getNextQuotationNumber,
+  getSettings,
+  isValidSalesPersonForStore,
+} from '@/lib/db';
+import { Quotation, QuotationItem, resolveCanonicalStore } from '@/lib/types';
 import { calculateQuotationTotals } from '@/lib/utils/calculations';
+import { requireAuth } from '@/lib/auth/serverAuth';
 import { randomUUID } from 'crypto';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const { user } = auth;
+
     const { searchParams } = new URL(req.url);
     const q = searchParams.get('q') || undefined;
     const salesPerson = searchParams.get('salesPerson') || undefined;
-    const quotations = getAllQuotations(q, salesPerson);
+    const requestedStoreRaw = searchParams.get('storeId') || searchParams.get('store');
+    const needsReviewParam = searchParams.get('needsReview') === 'true';
+
+    if (user.role === 'STORE') {
+      if (!user.storeId) {
+        return NextResponse.json({ error: 'Forbidden: Store assignment missing.' }, { status: 403 });
+      }
+      if (requestedStoreRaw && requestedStoreRaw.trim()) {
+        const requestedStore = resolveCanonicalStore(requestedStoreRaw);
+        if (!requestedStore || requestedStore.id !== user.storeId) {
+          return NextResponse.json(
+            { error: 'Forbidden: Store users cannot access quotations of another store.' },
+            { status: 403 }
+          );
+        }
+      }
+      if (needsReviewParam) {
+        return NextResponse.json(
+          { error: 'Forbidden: Administrator access required to review unassigned quotations.' },
+          { status: 403 }
+        );
+      }
+
+      const quotations = getAllQuotations(q, salesPerson, { storeId: user.storeId });
+      return NextResponse.json({ quotations });
+    }
+
+    // ADMIN role
+    let filterStoreId = undefined;
+    if (requestedStoreRaw && requestedStoreRaw.trim()) {
+      const requestedStore = resolveCanonicalStore(requestedStoreRaw);
+      if (!requestedStore) {
+        return NextResponse.json({ error: 'Invalid store filter specified.' }, { status: 400 });
+      }
+      filterStoreId = requestedStore.id;
+    }
+
+    const quotations = getAllQuotations(q, salesPerson, {
+      storeId: filterStoreId,
+      needsReviewOnly: needsReviewParam,
+    });
     return NextResponse.json({ quotations });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -20,10 +71,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const { user } = auth;
+
     const body = await req.json();
     const {
       customer,
       items,
+      storeId: rawStoreId,
       store: rawStore,
       salesPersonName: rawSalesPerson,
       quotationCreatedBy: rawCreatedBy,
@@ -32,9 +88,29 @@ export async function POST(req: NextRequest) {
       notes: customNotes,
     } = body;
 
-    const store = (rawStore || customer?.store || '').trim();
-    if (!store) {
-      return NextResponse.json({ error: 'Please select a store before generating the quotation.' }, { status: 400 });
+    const clientStoreRaw = (rawStoreId || rawStore || customer?.store || '').trim();
+    let canonicalStore = null;
+
+    if (user.role === 'STORE') {
+      if (!user.storeId) {
+        return NextResponse.json({ error: 'Forbidden: Store assignment missing.' }, { status: 403 });
+      }
+      if (clientStoreRaw) {
+        const parsedClientStore = resolveCanonicalStore(clientStoreRaw);
+        if (!parsedClientStore || parsedClientStore.id !== user.storeId) {
+          return NextResponse.json(
+            { error: 'Forbidden: You cannot create quotations for a different store.' },
+            { status: 403 }
+          );
+        }
+      }
+      canonicalStore = resolveCanonicalStore(user.storeId);
+    } else {
+      canonicalStore = resolveCanonicalStore(clientStoreRaw);
+    }
+
+    if (!canonicalStore) {
+      return NextResponse.json({ error: 'Please select a valid store before generating the quotation.' }, { status: 400 });
     }
 
     if (!customer || !customer.name || !customer.name.trim()) {
@@ -42,6 +118,19 @@ export async function POST(req: NextRequest) {
     }
 
     const salesPersonName = (rawSalesPerson ?? customer?.salesPersonName ?? '').trim();
+    if (!salesPersonName) {
+      return NextResponse.json({ error: 'Sales Person is required.' }, { status: 400 });
+    }
+
+    if (!isValidSalesPersonForStore(canonicalStore.id, salesPersonName)) {
+      return NextResponse.json(
+        { error: `Forbidden: Sales person "${salesPersonName}" is not assigned to ${canonicalStore.name}.` },
+        { status: 403 }
+      );
+    }
+
+    const store = canonicalStore.name;
+    const storeId = canonicalStore.id;
     const quotationCreatedBy = (rawCreatedBy ?? customer?.quotationCreatedBy ?? '').trim();
     const referenceArchitectName = (rawArchitect ?? customer?.referenceArchitectName ?? '').trim();
     const nextFollowUpDate = (rawFollowUpDate ?? customer?.nextFollowUpDate ?? '').trim();
@@ -101,7 +190,9 @@ export async function POST(req: NextRequest) {
       id: quotationId,
       quotationNumber,
       date: customer.date || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      storeId,
       store,
+      needsStoreReview: false,
       salesPersonName,
       quotationCreatedBy,
       referenceArchitectName,

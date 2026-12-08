@@ -1,17 +1,62 @@
 export type Brand = 'BOSCH' | 'SIEMENS' | 'OTHER';
 
+export type StoreId = 'whitefield' | 'battarahalli' | 'basavanagudi' | 'hoskote' | 'kolar';
+export type StoreName = 'Whitefield' | 'Battarahalli' | 'Basavanagudi' | 'Hoskote' | 'Kolar';
+
 export interface StoreInfo {
-  id: string;
-  name: string;
+  id: StoreId;
+  name: StoreName;
 }
 
 export const HARITHA_STORES: StoreInfo[] = [
   { id: 'whitefield', name: 'Whitefield' },
   { id: 'battarahalli', name: 'Battarahalli' },
   { id: 'basavanagudi', name: 'Basavanagudi' },
+  { id: 'hoskote', name: 'Hoskote' },
+  { id: 'kolar', name: 'Kolar' },
 ];
 
-export type StoreName = 'Whitefield' | 'Battarahalli' | 'Basavanagudi';
+export function resolveCanonicalStore(raw?: string | null): StoreInfo | null {
+  const val = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (!val) return null;
+  for (const s of HARITHA_STORES) {
+    if (s.id === val || s.name.toLowerCase() === val) {
+      return s;
+    }
+  }
+  return null;
+}
+
+export type UserRole = 'STORE' | 'ADMIN';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  role: UserRole;
+  storeId: StoreId | null;
+  storeName: string;
+}
+
+export interface StoreAccountPublic {
+  id: string;
+  username: string;
+  role: UserRole;
+  storeId: StoreId | null;
+  storeName: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalesPerson {
+  id: string;
+  storeId: StoreId;
+  name: string;
+  isActive: boolean;
+  createdAt: string;
+}
 
 export interface ProductSpecification {
   name: string;
@@ -104,7 +149,9 @@ export interface Quotation {
   id: string;
   quotationNumber: string;
   date: string;
+  storeId?: string | null;
   store: string;
+  needsStoreReview?: boolean;
   salesPersonName?: string;
   quotationCreatedBy?: string;
   referenceArchitectName?: string;

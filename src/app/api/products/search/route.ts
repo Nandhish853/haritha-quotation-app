@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { searchOfficialProduct } from '@/lib/services/productSearchService';
 import { Brand } from '@/lib/types';
+import { requireAuth } from '@/lib/auth/serverAuth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+
     const { searchParams } = new URL(req.url);
     const model = searchParams.get('model');
     const brand = (searchParams.get('brand') as Brand | 'AUTO') || 'AUTO';

@@ -171,22 +171,30 @@ async function runTests() {
   }
   console.log(`✓ Nandish has ${nandishMurthy.length} separate quotations for Murthy Rao; Ravi folder isolated.\n`);
 
-  // 8: Customer-First PDF Filename Format & Status Persistence
-  console.log('--- 8: Customer-First PDF Filename & Status Persistence ---');
+  // 8: CustomerName_QuotationNumber_Date PDF Filename Format & Status Persistence
+  console.log('--- 8: CustomerName_QuotationNumber_Date PDF Filename & Status Persistence ---');
   const uniqueCustName = `UniqueCust_${ts}`;
-  const fnSingle = buildQuotationPdfFilename({ quotationNumber: 'HE-2026-0001', customer: { name: uniqueCustName } as any }, false);
-  if (fnSingle !== `${uniqueCustName}.pdf`) {
-    throw new Error(`Unexpected single customer filename: ${fnSingle}`);
+  const fnSingle = buildQuotationPdfFilename({
+    quotationNumber: 'HE-2026-0001',
+    createdAt: '2026-12-07T10:00:00.000Z',
+    date: '07/12/2026',
+    customer: { name: uniqueCustName } as any,
+  });
+  if (fnSingle !== `${uniqueCustName}_HE-2026-0001_2026-12-07.pdf`) {
+    throw new Error(`Unexpected standardized filename: ${fnSingle}`);
   }
-  const fnMulti = buildQuotationPdfFilename(fetchedQ1, hasMultipleQuotationsForCustomer(fetchedQ1.customer.name));
-  if (fnMulti !== `Murthy_Rao_${q1Num}.pdf`) {
+  const expectedDate = fetchedQ1.createdAt.slice(0, 10);
+  const fnMulti = buildQuotationPdfFilename(fetchedQ1);
+  if (fnMulti !== `Murthy_Rao_${q1Num}_${expectedDate}.pdf`) {
     throw new Error(`Unexpected multi-quotation customer filename: ${fnMulti}`);
   }
   const fnDirty = buildQuotationPdfFilename({
     quotationNumber: 'HE-2026-0099',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    date: '08/12/2026',
     customer: { name: 'Murthy: & Co*' } as any,
-  }, true);
-  if (/[\\/:*?"<>|]/.test(fnDirty) || !fnDirty.startsWith('Murthy') || !fnDirty.includes('HE-2026-0099')) {
+  });
+  if (/[\\/:*?"<>|]/.test(fnDirty) || !fnDirty.startsWith('Murthy') || !fnDirty.includes('HE-2026-0099_2026-12-08.pdf')) {
     throw new Error(`Filename sanitization failed: ${fnDirty}`);
   }
   console.log(`✓ Filenames verified: ${fnSingle} | Multi: ${fnMulti} | Sanitized: ${fnDirty}`);
@@ -239,15 +247,21 @@ async function runTests() {
     throw new Error('Empty optional fields must not render blank labels in PDF');
   }
 
-  // Verify new logo, official Bosch/Siemens logo assets, tight spacing, and exact instruction line in HTML
+  const expectedNote10 =
+    'This quotation is auto-generated through our website. In case of any technical errors or discrepancies, kindly report them to the store. We regret the inconvenience and appreciate your understanding';
+
+  // Verify new logo, official Bosch/Siemens logo assets, tight spacing, new 10th line, and removed signature area in HTML
   if (
     !htmlWithOpts.includes('header-logo') ||
     !htmlWithOpts.includes('brand-logo-bosch') ||
     !htmlWithOpts.includes('brand-logo-siemens') ||
     htmlWithOpts.includes('justify-content: space-between;\n      min-height: 279mm;') ||
-    !htmlWithOpts.includes('Prices are generated automatically. Please verify with the store.')
+    htmlWithOpts.includes('Prices are generated automatically. Please verify with the store.') ||
+    !htmlWithOpts.includes(expectedNote10) ||
+    htmlWithOpts.includes('Authorized Signatory') ||
+    htmlWithOpts.includes('Authorised Signature')
   ) {
-    throw new Error('Expected Haritha logo, official Bosch/Siemens logos, compact spacing, and exact store verification note in HTML');
+    throw new Error('Expected Haritha logo, official Bosch/Siemens logos, compact spacing, new note 10, and no signature in HTML');
   }
   if (!htmlWithOpts.includes('data:image/webp;base64,') && !htmlWithOpts.includes('data:image/png;base64,')) {
     throw new Error('Expected high-resolution embedded image in HTML');

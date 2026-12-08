@@ -706,15 +706,7 @@ export async function generateQuotationHtml(quotation: Quotation): Promise<strin
       <div class="notes-item">7. Subjected to Bangalore jurisdiction</div>
       <div class="notes-item">8. Transportation Extra</div>
       <div class="notes-item">9. Quotation valid for 7days only</div>
-      <div class="notes-item">10. Prices are generated automatically. Please verify with the store.</div>
-
-      <!-- Signature Area -->
-      <div class="signature-row">
-        <div class="sign-box">
-          <div class="sign-title">For ${company.companyName || 'HARITHA ENTERPRISES'}</div>
-          <div class="sign-sub">Authorized Signatory</div>
-        </div>
-      </div>
+      <div class="notes-item">10. This quotation is auto-generated through our website. In case of any technical errors or discrepancies, kindly report them to the store. We regret the inconvenience and appreciate your understanding</div>
     </div>
   </div>
 </body>
@@ -1085,7 +1077,7 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   });
 
   let finalY = (doc as any).lastAutoTable.finalY + 2.5;
-  if (finalY > pageHeight - 69) {
+  if (finalY > pageHeight - 73) {
     doc.addPage();
     finalY = margin + 5;
   }
@@ -1122,9 +1114,16 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   finalY += 12 + Math.max(1, wordsLines.length) * 3;
 
   // 4. Notes and Bank Details Section
+  const note10Text =
+    '10. This quotation is auto-generated through our website. In case of any technical errors or discrepancies, kindly report them to the store. We regret the inconvenience and appreciate your understanding';
+  doc.setFont('NotoSans', 'normal');
+  doc.setFontSize(5.8);
+  const note10Lines: string[] = doc.splitTextToSize(note10Text, contentWidth - 6);
+  const notesBoxHeight = 45.6 + Math.max(1, note10Lines.length) * 2.5 + 1.5;
+
   doc.setFillColor(250, 251, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(margin, finalY, contentWidth, 46.5, 1, 1, 'FD');
+  doc.roundedRect(margin, finalY, contentWidth, notesBoxHeight, 1, 1, 'FD');
 
   doc.setFont('NotoSans', 'bold');
   doc.setFontSize(7.5);
@@ -1157,17 +1156,7 @@ export async function generateJsPdfFallback(quotation: Quotation): Promise<Buffe
   doc.text('7. Subjected to Bangalore jurisdiction', margin + 3, n2Y + 7.8);
   doc.text('8. Transportation Extra', margin + 3, n2Y + 10.4);
   doc.text('9. Quotation valid for 7days only', margin + 3, n2Y + 13);
-  doc.text('10. Prices are generated automatically. Please verify with the store.', margin + 3, n2Y + 15.6);
-
-  // Signatory
-  doc.setFont('NotoSans', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`For ${quotation.companyInfo.companyName || 'HARITHA ENTERPRISES'}`, pageWidth - margin - 5, n2Y + 7.5, { align: 'right' });
-  doc.setFont('NotoSans', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Authorized Signatory', pageWidth - margin - 5, n2Y + 12, { align: 'right' });
+  doc.text(note10Lines, margin + 3, n2Y + 15.6);
 
   // Page Numbers
   const totalPages = (doc as any).internal.getNumberOfPages();

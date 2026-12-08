@@ -2,33 +2,104 @@
 
 import React, { useState, useEffect } from 'react';
 import Navigation from '@/components/Navigation';
-import { DealershipSettings } from '@/lib/types';
-import { Settings, Save, CheckCircle2, Building, CreditCard, FileText, Percent, Loader2 } from 'lucide-react';
+import { useCurrentUser } from '@/components/useCurrentUser';
+import {
+  DealershipSettings,
+  HARITHA_STORES,
+  SalesPerson,
+  StoreAccountPublic,
+  StoreId,
+} from '@/lib/types';
+import {
+  Save,
+  CheckCircle2,
+  Building,
+  CreditCard,
+  FileText,
+  Loader2,
+  KeyRound,
+  Users,
+  Plus,
+  Trash2,
+  ShieldAlert,
+} from 'lucide-react';
 
 export default function SettingsPage() {
+  const { user, authLoading } = useCurrentUser();
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
+  const [accounts, setAccounts] = useState<StoreAccountPublic[]>([]);
+  const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([]);
+  const [selectedSpStore, setSelectedSpStore] = useState<StoreId>('whitefield');
+  const [newSpName, setNewSpName] = useState('');
+  const [spBusy, setSpBusy] = useState(false);
+
+  // Per-account credential reset form state (write-only; never stores or displays existing passwords)
+  const [credDrafts, setCredDrafts] = useState<Record<string, { username: string; password: string }>>({});
+  const [credStatus, setCredStatus] = useState<{ id: string; text: string; type: 'success' | 'error' } | null>(null);
+  const [savingCredId, setSavingCredId] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notesText, setNotesText] = useState('');
   const [savedMsg, setSavedMsg] = useState(false);
 
   useEffect(() => {
-    fetchSettings();
-  }, []);
+    if (authLoading) return;
+    if (!user || user.role !== 'ADMIN') {
+      setLoading(false);
+      return;
+    }
+    fetchAllAdminData();
+  }, [authLoading, user]);
 
-  const fetchSettings = async () => {
+  useEffect(() => {
+    if (!user || user.role !== 'ADMIN') return;
+    fetchSalesPersons(selectedSpStore);
+  }, [user, selectedSpStore]);
+
+  const fetchAllAdminData = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/settings');
-      const data = await res.json();
-      if (data.settings) {
-        setSettings(data.settings);
-        setNotesText((data.settings.defaultNotes || []).join('\n'));
+      const [sRes, cRes, spRes] = await Promise.all([
+        fetch('/api/settings', { cache: 'no-store' }),
+        fetch('/api/admin/credentials', { cache: 'no-store' }),
+        fetch(`/api/sales-persons?storeId=${encodeURIComponent(selectedSpStore)}`, { cache: 'no-store' }),
+      ]);
+      const sData = await sRes.json();
+      const cData = await cRes.json();
+      const spData = await spRes.json();
+
+      if (sData.settings) {
+        setSettings(sData.settings);
+        setNotesText((sData.settings.defaultNotes || []).join('\n'));
+      }
+      if (Array.isArray(cData.accounts)) {
+        setAccounts(cData.accounts);
+        const initial: Record<string, { username: string; password: string }> = {};
+        for (const acc of cData.accounts as StoreAccountPublic[]) {
+          initial[acc.id] = { username: acc.username, password: '' };
+        }
+        setCredDrafts(initial);
+      }
+      if (Array.isArray(spData.salesPersons)) {
+        setSalesPersons(spData.salesPersons);
       }
     } catch (e) {
-      console.error('Error fetching settings:', e);
+      console.error('Error fetching admin settings:', e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchSalesPersons = async (storeId: StoreId) => {
+    try {
+      const res = await fetch(`/api/sales-persons?storeId=${encodeURIComponent(storeId)}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (Array.isArray(data.salesPersons)) {
+        setSalesPersons(data.salesPersons);
+      }
+    } catch (e) {
+      console.error('Error loading sales persons:', e);
     }
   };
 
@@ -55,7 +126,7 @@ export default function SettingsPage() {
       });
 
       const data = await res.json();
-      if (data.success && data.settings) {
+      if (res.ok && data.success && data.settings) {
         setSettings(data.settings);
         setSavedMsg(true);
         setTimeout(() => setSavedMsg(false), 4000);
@@ -69,6 +140,79 @@ export default function SettingsPage() {
     }
   };
 
+  const handleUpdateCredentials = async (accountId: string) => {
+    const draft = credDrafts[accountId];
+    if (!draft) return;
+
+    setSavingCredId(accountId);
+    setCredStatus(null);
+    try {
+      const res = await fetch('/api/admin/credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountId,
+          newUsername: draft.username.trim(),
+          newPassword: draft.password || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.account) {
+        setAccounts((prev) => prev.map((a) => (a.id === accountId ? data.account : a)));
+        setCredDrafts((prev) => ({
+          ...prev,
+          [accountId]: { username: data.account.username, password: '' },
+        }));
+        setCredStatus({
+          id: accountId,
+          text: `Updated credentials for ${data.account.storeName}`,
+          type: 'success',
+        });
+      } else {
+        setCredStatus({ id: accountId, text: data.error || 'Update failed', type: 'error' });
+      }
+    } catch (err: any) {
+      setCredStatus({ id: accountId, text: err.message || 'Error updating credentials', type: 'error' });
+    } finally {
+      setSavingCredId(null);
+    }
+  };
+
+  const handleAddSalesPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newSpName.trim();
+    if (!clean) return;
+    setSpBusy(true);
+    try {
+      const res = await fetch('/api/sales-persons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storeId: selectedSpStore, name: clean }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNewSpName('');
+        await fetchSalesPersons(selectedSpStore);
+      } else {
+        alert(data.error || 'Failed to add sales person');
+      }
+    } finally {
+      setSpBusy(false);
+    }
+  };
+
+  const handleRemoveSalesPerson = async (id: string) => {
+    setSpBusy(true);
+    try {
+      const res = await fetch(`/api/sales-persons/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        await fetchSalesPersons(selectedSpStore);
+      }
+    } finally {
+      setSpBusy(false);
+    }
+  };
+
   const handleFieldChange = (field: keyof DealershipSettings, value: any) => {
     if (!settings) return;
     setSettings({
@@ -77,10 +221,10 @@ export default function SettingsPage() {
     });
   };
 
-  if (loading || !settings) {
+  if (authLoading || loading) {
     return (
       <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
-        <Navigation />
+        <Navigation user={user} />
         <div className="flex-grow flex items-center justify-center">
           <Loader2 className="w-8 h-8 animate-spin text-red-600" />
         </div>
@@ -88,16 +232,35 @@ export default function SettingsPage() {
     );
   }
 
+  if (!user || user.role !== 'ADMIN') {
+    return (
+      <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
+        <Navigation user={user} />
+        <main className="flex-grow max-w-3xl w-full mx-auto px-4 py-12">
+          <div className="bg-white rounded-lg border border-red-200 shadow-sm p-8 text-center space-y-3">
+            <ShieldAlert className="w-10 h-10 text-red-600 mx-auto" />
+            <h1 className="text-lg font-bold text-slate-900">Administrator Access Required</h1>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Store accounts cannot modify dealership settings, store login credentials, or store sales person assignments. Please sign in with an administrator account to access Settings.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!settings) return null;
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
-      <Navigation />
+      <Navigation user={user} />
 
-      <main className="flex-grow max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+      <main className="flex-grow max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200">
           <div>
-            <h1 className="font-bold text-slate-900 text-lg sm:text-xl">Dealership Settings</h1>
+            <h1 className="font-bold text-slate-900 text-lg sm:text-xl">Dealership &amp; Admin Settings</h1>
             <p className="text-xs text-slate-500">
-              Configure company information, banking details, quotation prefix, and default terms.
+              Manage store login credentials, store-specific sales persons, company details, and quotation defaults.
             </p>
           </div>
 
@@ -109,12 +272,154 @@ export default function SettingsPage() {
           )}
         </div>
 
+        {/* Store Login Credentials Configuration (Admin Only) */}
+        <section className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center space-x-2 font-semibold text-slate-800 text-sm">
+              <KeyRound className="w-4 h-4 text-red-600" />
+              <span>Store Login Credentials Management</span>
+            </div>
+            <span className="text-[11px] text-slate-500">Passwords are scrypt-hashed and never displayed</span>
+          </div>
+
+          <div className="space-y-2.5">
+            {accounts.map((acc) => {
+              const draft = credDrafts[acc.id] || { username: acc.username, password: '' };
+              const isSavingAcc = savingCredId === acc.id;
+              return (
+                <div
+                  key={acc.id}
+                  className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center p-3 bg-slate-50 border border-slate-200 rounded-md"
+                >
+                  <div className="md:col-span-3">
+                    <div className="font-bold text-xs text-slate-900">{acc.storeName}</div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-500">{acc.role}</div>
+                  </div>
+                  <div className="md:col-span-3">
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Username</label>
+                    <input
+                      type="text"
+                      value={draft.username}
+                      onChange={(e) =>
+                        setCredDrafts((prev) => ({
+                          ...prev,
+                          [acc.id]: { ...draft, username: e.target.value },
+                        }))
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded font-mono font-semibold text-slate-900"
+                    />
+                  </div>
+                  <div className="md:col-span-4">
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      New Password (leave blank to keep unchanged)
+                    </label>
+                    <input
+                      type="password"
+                      value={draft.password}
+                      onChange={(e) =>
+                        setCredDrafts((prev) => ({
+                          ...prev,
+                          [acc.id]: { ...draft, password: e.target.value },
+                        }))
+                      }
+                      placeholder="Min 6 characters"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-900"
+                    />
+                  </div>
+                  <div className="md:col-span-2 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={isSavingAcc}
+                      onClick={() => handleUpdateCredentials(acc.id)}
+                      className="w-full md:w-auto px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded transition-colors disabled:opacity-50"
+                    >
+                      {isSavingAcc ? 'Saving...' : 'Update'}
+                    </button>
+                  </div>
+                  {credStatus?.id === acc.id && (
+                    <div
+                      className={`md:col-span-12 text-xs font-semibold ${
+                        credStatus.type === 'success' ? 'text-emerald-700' : 'text-red-600'
+                      }`}
+                    >
+                      {credStatus.text}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Store-Specific Sales Persons Management */}
+        <section className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center space-x-2 font-semibold text-slate-800 text-sm">
+              <Users className="w-4 h-4 text-blue-600" />
+              <span>Store Sales Person Assignments</span>
+            </div>
+            <select
+              aria-label="Select store for sales persons"
+              value={selectedSpStore}
+              onChange={(e) => setSelectedSpStore(e.target.value as StoreId)}
+              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded font-bold text-slate-900"
+            >
+              {HARITHA_STORES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <form onSubmit={handleAddSalesPerson} className="flex gap-2">
+            <input
+              type="text"
+              value={newSpName}
+              onChange={(e) => setNewSpName(e.target.value)}
+              placeholder={`Add sales person to ${HARITHA_STORES.find((s) => s.id === selectedSpStore)?.name || selectedSpStore}...`}
+              className="flex-grow px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={spBusy || !newSpName.trim()}
+              className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded flex items-center space-x-1 disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Sales Person</span>
+            </button>
+          </form>
+
+          <div className="flex flex-wrap gap-2">
+            {salesPersons.map((sp) => (
+              <span
+                key={sp.id}
+                className="inline-flex items-center space-x-2 px-3 py-1 bg-slate-100 border border-slate-300 rounded-full text-xs font-semibold text-slate-800"
+              >
+                <span>{sp.name}</span>
+                <button
+                  type="button"
+                  disabled={spBusy}
+                  onClick={() => handleRemoveSalesPerson(sp.id)}
+                  className="text-slate-400 hover:text-red-600"
+                  title={`Remove ${sp.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+            {salesPersons.length === 0 && (
+              <p className="text-xs text-slate-500">No active sales persons assigned to this store.</p>
+            )}
+          </div>
+        </section>
+
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Company Information Card */}
           <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5">
             <div className="flex items-center space-x-2 pb-3 mb-4 border-b border-slate-100 font-semibold text-slate-800 text-sm">
               <Building className="w-4 h-4 text-red-600" />
-              <span>Company & Dealership Info</span>
+              <span>Company &amp; Dealership Info</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -197,7 +502,7 @@ export default function SettingsPage() {
           <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5">
             <div className="flex items-center space-x-2 pb-3 mb-4 border-b border-slate-100 font-semibold text-slate-800 text-sm">
               <CreditCard className="w-4 h-4 text-blue-600" />
-              <span>Banking & Payment Details</span>
+              <span>Banking &amp; Payment Details</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -267,7 +572,7 @@ export default function SettingsPage() {
           <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5">
             <div className="flex items-center space-x-2 pb-3 mb-4 border-b border-slate-100 font-semibold text-slate-800 text-sm">
               <FileText className="w-4 h-4 text-emerald-600" />
-              <span>Quotation Numbering & Default Notes</span>
+              <span>Quotation Numbering &amp; Default Notes</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -295,7 +600,7 @@ export default function SettingsPage() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Default Terms & Statutory Notes (1 per line)
+                Default Terms &amp; Statutory Notes (1 per line)
               </label>
               <textarea
                 rows={10}

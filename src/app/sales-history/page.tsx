@@ -4,7 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Navigation from '@/components/Navigation';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import QuotationStatusBadge from '@/components/QuotationStatusBadge';
-import { DealershipSettings, Quotation, QuotationStatus } from '@/lib/types';
+import { useCurrentUser } from '@/components/useCurrentUser';
+import { DealershipSettings, HARITHA_STORES, Quotation, QuotationStatus } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
 import {
@@ -38,9 +39,11 @@ interface SalesPersonFolder {
 }
 
 export default function SalesPersonHistoryPage() {
+  const { user } = useCurrentUser();
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [storeFilter, setStoreFilter] = useState<string>('');
   const [selectedSalesPersonKey, setSelectedSalesPersonKey] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [previewQuotation, setPreviewQuotation] = useState<Quotation | null>(null);
@@ -48,14 +51,19 @@ export default function SalesPersonHistoryPage() {
   const [statusFeedback, setStatusFeedback] = useState<{ id: string; text: string; type: 'success' | 'error' } | null>(null);
 
   useEffect(() => {
+    if (!user) return;
     fetchData();
-  }, []);
+  }, [user, storeFilter]);
 
   const fetchData = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
+      const qUrl =
+        user?.role === 'ADMIN' && storeFilter
+          ? `/api/quotations?storeId=${encodeURIComponent(storeFilter)}`
+          : '/api/quotations';
       const [qRes, sRes] = await Promise.all([
-        fetch('/api/quotations', { cache: 'no-store' }),
+        fetch(qUrl, { cache: 'no-store' }),
         fetch('/api/settings', { cache: 'no-store' }),
       ]);
       const qData = await qRes.json();
@@ -178,7 +186,7 @@ export default function SalesPersonHistoryPage() {
       const res = await fetch(`/api/quotations/${quotationId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: newStatus, source: 'sales-history' }),
       });
       const data = await res.json();
       if (res.ok && data.success && data.quotation) {
@@ -222,21 +230,47 @@ export default function SalesPersonHistoryPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
-      <Navigation />
+      <Navigation user={user} />
 
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
         {/* Header Card */}
         <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h1 className="font-bold text-slate-900 text-lg uppercase tracking-wide">
-                SALES PERSON QUOTATION HISTORY
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-bold text-slate-900 text-lg uppercase tracking-wide">
+                  SALES PERSON QUOTATION HISTORY
+                </h1>
+                {user && (
+                  <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
+                    <Building2 className="w-3.5 h-3.5 text-red-600" />
+                    <span>{user.role === 'ADMIN' ? 'Administrator View' : `Store: ${user.storeName}`}</span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Browse quotations organized by sales person folders and customer subfolders.
+                Browse store quotations organized by sales person folders and customer subfolders.
               </p>
             </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {user?.role === 'ADMIN' && (
+                <select
+                  aria-label="Filter sales history by store"
+                  value={storeFilter}
+                  onChange={(e) => {
+                    setStoreFilter(e.target.value);
+                    setSelectedSalesPersonKey(null);
+                  }}
+                  className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-800"
+                >
+                  <option value="">All Stores</option>
+                  {HARITHA_STORES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <Link
                 href="/history"
                 className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded text-xs font-semibold border border-slate-300 transition-colors"
@@ -385,9 +419,7 @@ export default function SalesPersonHistoryPage() {
                           {/* Quotation Records List */}
                           <div className="divide-y divide-slate-200 bg-white">
                             {custFolder.quotations.map((q) => {
-                              const custKey = (q.customer?.name || '').trim().toLowerCase();
-                              const hasMultiple = (customerCountMap.get(custKey) || 0) > 1;
-                              const pdfFilename = buildQuotationPdfFilename(q, hasMultiple);
+                              const pdfFilename = buildQuotationPdfFilename(q);
                               const followUp = formatFollowUpDate(q.nextFollowUpDate);
                               return (
                                 <div

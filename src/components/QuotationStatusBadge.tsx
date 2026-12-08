@@ -46,6 +46,7 @@ function getStatusStyles(status: QuotationStatus) {
 interface QuotationStatusBadgeProps {
   status?: string | null;
   onChange?: (newStatus: QuotationStatus) => void;
+  readOnly?: boolean;
   disabled?: boolean;
   loading?: boolean;
   ariaLabel?: string;
@@ -54,6 +55,7 @@ interface QuotationStatusBadgeProps {
 export default function QuotationStatusBadge({
   status,
   onChange,
+  readOnly = false,
   disabled = false,
   loading = false,
   ariaLabel = 'Quotation Status',
@@ -61,10 +63,11 @@ export default function QuotationStatusBadge({
   const normalized = normalizeStatusLabel(status);
   const styles = getStatusStyles(normalized);
 
-  if (!onChange) {
+  if (readOnly || !onChange) {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap shadow-xs ${styles.wrapper}`}
+        aria-label={ariaLabel}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold whitespace-nowrap shadow-xs cursor-default ${styles.wrapper}`}
       >
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${styles.dot}`} />
         <span>{normalized}</span>

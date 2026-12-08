@@ -3,13 +3,20 @@ import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import {
+  AuthUser,
   DealershipSettings,
+  HARITHA_STORES,
   OfficialProduct,
   QUOTATION_STATUS_OPTIONS,
   Quotation,
   QuotationItem,
   QuotationStatus,
+  SalesPerson,
+  StoreAccountPublic,
+  StoreId,
+  resolveCanonicalStore,
 } from '../types';
+import { getBootstrapAccountPassword, hashPassword, verifyPassword } from '../auth/password';
 
 export function normalizeQuotationStatus(raw?: string | null): QuotationStatus {
   const trimmed = (raw || '').trim();
@@ -88,7 +95,7 @@ function initSchema(database: Database.Database) {
     "Subjected to Bangalore jurisdiction",
     "Transportation Extra",
     "Quotation valid for 7days only",
-    "Prices are generated automatically. Please verify with the store."
+    "This quotation is auto-generated through our website. In case of any technical errors or discrepancies, kindly report them to the store. We regret the inconvenience and appreciate your understanding"
   ]);
 
   const existingSettings = database.prepare('SELECT id FROM settings WHERE id = 1').get();
@@ -161,7 +168,9 @@ function initSchema(database: Database.Database) {
   `);
 
   // Migrations for new columns on existing databases
-  try { database.exec("ALTER TABLE quotations ADD COLUMN store TEXT DEFAULT 'Whitefield';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN store TEXT DEFAULT '';"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN store_id TEXT;"); } catch(e) {}
+  try { database.exec("ALTER TABLE quotations ADD COLUMN needs_store_review INTEGER NOT NULL DEFAULT 0;"); } catch(e) {}
   try { database.exec("ALTER TABLE quotations ADD COLUMN sales_person_name TEXT DEFAULT '';"); } catch(e) {}
   try { database.exec("ALTER TABLE quotations ADD COLUMN quotation_created_by TEXT DEFAULT '';"); } catch(e) {}
   try { database.exec("ALTER TABLE quotations ADD COLUMN reference_architect_name TEXT DEFAULT '';"); } catch(e) {}
@@ -192,6 +201,180 @@ function initSchema(database: Database.Database) {
       FOREIGN KEY (quotation_id) REFERENCES quotations (id) ON DELETE CASCADE
     );
   `);
+
+  // Store Accounts Table (Per-Store Login & Admin Access)
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS store_accounts (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL CHECK (role IN ('STORE', 'ADMIN')),
+      store_id TEXT,
+      store_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  // Store-Specific Sales Persons Table
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS sales_persons (
+      id TEXT PRIMARY KEY,
+      store_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      UNIQUE(store_id, name)
+    );
+  `);
+
+  // Indexes for strict store isolation & fast queries
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_quotations_store_id ON quotations(store_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_persons_store_id ON sales_persons(store_id);
+  `);
+
+  runSafeMigrations(database);
+}
+
+/**
+ * Safely migrates existing quotations to canonical store_ids (without guessing unknown stores),
+ * seeds missing store/admin accounts, and populates store-specific sales persons.
+ */
+export function runSafeMigrations(database: Database.Database = getDb()): void {
+  const now = new Date().toISOString();
+
+  const migrationTx = database.transaction(() => {
+    // 1. Migrate quotations to canonical store_id without guessing unidentifiable stores
+    const rows = database
+      .prepare('SELECT id, store, store_id, needs_store_review FROM quotations')
+      .all() as Array<{
+        id: string;
+        store: string | null;
+        store_id: string | null;
+        needs_store_review: number | null;
+      }>;
+
+    const updateStoreStmt = database.prepare(
+      'UPDATE quotations SET store_id = ?, store = ?, needs_store_review = ? WHERE id = ?'
+    );
+
+    for (const row of rows) {
+      const resolved = resolveCanonicalStore(row.store_id || row.store);
+      if (resolved) {
+        if (
+          row.store_id !== resolved.id ||
+          row.store !== resolved.name ||
+          row.needs_store_review !== 0
+        ) {
+          updateStoreStmt.run(resolved.id, resolved.name, 0, row.id);
+        }
+      } else {
+        if (row.store_id !== null || row.needs_store_review !== 1) {
+          updateStoreStmt.run(null, row.store || '', 1, row.id);
+        }
+      }
+    }
+
+    // 2. Seed per-store accounts + admin account if missing
+    const accountExists = database.prepare('SELECT id FROM store_accounts WHERE id = ?');
+    const insertAccount = database.prepare(`
+      INSERT INTO store_accounts (id, username, role, store_id, store_name, password_hash, is_active, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `);
+
+    if (!accountExists.get('admin')) {
+      insertAccount.run(
+        'admin',
+        'admin',
+        'ADMIN',
+        null,
+        'All Stores (Administrator)',
+        hashPassword(getBootstrapAccountPassword('admin')),
+        now,
+        now
+      );
+    }
+
+    for (const s of HARITHA_STORES) {
+      if (!accountExists.get(s.id)) {
+        insertAccount.run(
+          s.id,
+          s.id,
+          'STORE',
+          s.id,
+          s.name,
+          hashPassword(getBootstrapAccountPassword(s.id)),
+          now,
+          now
+        );
+      }
+    }
+
+    // 3. Migrate historical store-specific sales persons from quotations
+    const existingSpRows = database
+      .prepare('SELECT store_id, name FROM sales_persons')
+      .all() as Array<{ store_id: string; name: string }>;
+    const existingSpKeys = new Set<string>(
+      existingSpRows.map((sp) => `${sp.store_id}::${sp.name.trim().toLowerCase()}`)
+    );
+
+    const historicalSps = database
+      .prepare(`
+        SELECT DISTINCT store_id, TRIM(sales_person_name) as sp_name
+        FROM quotations
+        WHERE store_id IS NOT NULL
+          AND needs_store_review = 0
+          AND sales_person_name IS NOT NULL
+          AND TRIM(sales_person_name) != ''
+      `)
+      .all() as Array<{ store_id: string; sp_name: string }>;
+
+    const insertSpStmt = database.prepare(`
+      INSERT INTO sales_persons (id, store_id, name, is_active, created_at)
+      VALUES (?, ?, ?, 1, ?)
+    `);
+
+    for (const h of historicalSps) {
+      const store = resolveCanonicalStore(h.store_id);
+      if (!store) continue;
+      const cleanName = h.sp_name.trim();
+      const key = `${store.id}::${cleanName.toLowerCase()}`;
+      if (!existingSpKeys.has(key)) {
+        existingSpKeys.add(key);
+        insertSpStmt.run(randomUUID(), store.id, cleanName, now);
+      }
+    }
+
+    // 4. Ensure every store has distinct starter sales persons if none exist yet
+    const starterSalesPersons: Record<StoreId, string[]> = {
+      whitefield: ['Nandish', 'Ravi'],
+      battarahalli: ['Kiran Kumar', 'Praveen B'],
+      basavanagudi: ['Raghavendra M', 'Deepak S'],
+      hoskote: ['Mahesh G', 'Venkatesh R'],
+      kolar: ['Santosh K', 'Harish N'],
+    };
+
+    const countByStoreStmt = database.prepare(
+      'SELECT COUNT(*) as cnt FROM sales_persons WHERE store_id = ? AND is_active = 1'
+    );
+
+    for (const s of HARITHA_STORES) {
+      const countRow = countByStoreStmt.get(s.id) as { cnt: number };
+      if ((countRow?.cnt || 0) === 0) {
+        for (const spName of starterSalesPersons[s.id]) {
+          const key = `${s.id}::${spName.toLowerCase()}`;
+          if (!existingSpKeys.has(key)) {
+            existingSpKeys.add(key);
+            insertSpStmt.run(randomUUID(), s.id, spName, now);
+          }
+        }
+      }
+    }
+  });
+
+  migrationTx();
 }
 
 // ---------------- Helper Database Operations ----------------
@@ -411,7 +594,14 @@ export function saveCachedProduct(product: OfficialProduct): void {
 
 export function createQuotation(quotation: Quotation): Quotation {
   const database = getDb();
-  const selectedStore = quotation.store || quotation.customer.store || 'Whitefield';
+  const resolvedStore = resolveCanonicalStore(
+    quotation.storeId || quotation.store || quotation.customer.store
+  );
+  if (!resolvedStore) {
+    throw new Error('A valid Haritha Enterprises store is required to create a quotation.');
+  }
+  const selectedStoreId = resolvedStore.id;
+  const selectedStore = resolvedStore.name;
   const salesPersonName = (quotation.salesPersonName ?? quotation.customer.salesPersonName ?? '').trim();
   const quotationCreatedBy = (quotation.quotationCreatedBy ?? quotation.customer.quotationCreatedBy ?? '').trim();
   const referenceArchitectName = (quotation.referenceArchitectName ?? quotation.customer.referenceArchitectName ?? '').trim();
@@ -423,16 +613,17 @@ export function createQuotation(quotation: Quotation): Quotation {
   const createTx = database.transaction(() => {
     database.prepare(`
       INSERT INTO quotations (
-        id, quotation_number, quotation_date, store,
+        id, quotation_number, quotation_date, store, store_id, needs_store_review,
         sales_person_name, quotation_created_by, reference_architect_name, next_follow_up_date,
         customer_name, customer_phone, customer_email, customer_address,
         total_qty, total_mrp, total_discount, grand_total, notes, bank_details, company_info, created_at, updated_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       quotation.id,
       quotation.quotationNumber,
       quotation.date,
       selectedStore,
+      selectedStoreId,
       salesPersonName,
       quotationCreatedBy,
       referenceArchitectName,
@@ -509,7 +700,9 @@ export function createQuotation(quotation: Quotation): Quotation {
     ...quotation,
     status: normalizedStatus,
     items: savedItems,
+    storeId: selectedStoreId,
     store: selectedStore,
+    needsStoreReview: false,
     salesPersonName,
     quotationCreatedBy,
     referenceArchitectName,
@@ -556,7 +749,10 @@ function mapRowToQuotation(database: Database.Database, row: any): Quotation {
     };
   });
 
-  const store = row.store || 'Whitefield';
+  const resolvedStore = resolveCanonicalStore(row.store_id || row.store);
+  const storeId = resolvedStore ? resolvedStore.id : (row.store_id || null);
+  const store = resolvedStore ? resolvedStore.name : (row.store || '');
+  const needsStoreReview = row.needs_store_review === 1 || !resolvedStore;
   const salesPersonName = row.sales_person_name || '';
   const quotationCreatedBy = row.quotation_created_by || '';
   const referenceArchitectName = row.reference_architect_name || '';
@@ -566,7 +762,9 @@ function mapRowToQuotation(database: Database.Database, row: any): Quotation {
     id: row.id,
     quotationNumber: row.quotation_number,
     date: row.quotation_date,
+    storeId,
     store,
+    needsStoreReview,
     salesPersonName,
     quotationCreatedBy,
     referenceArchitectName,
@@ -604,11 +802,22 @@ export function getQuotationById(id: string): Quotation | null {
   return mapRowToQuotation(database, row);
 }
 
-export function getAllQuotations(query?: string, salesPerson?: string): Quotation[] {
+export function getAllQuotations(
+  query?: string,
+  salesPerson?: string,
+  filter?: { storeId?: StoreId | null; needsReviewOnly?: boolean }
+): Quotation[] {
   const database = getDb();
   const conditions: string[] = [];
   const params: any[] = [];
   let joinItems = false;
+
+  if (filter?.storeId) {
+    conditions.push(`q.store_id = ? AND q.needs_store_review = 0`);
+    params.push(filter.storeId);
+  } else if (filter?.needsReviewOnly) {
+    conditions.push(`q.needs_store_review = 1`);
+  }
 
   if (query && query.trim()) {
     const q = `%${query.trim()}%`;
@@ -662,7 +871,8 @@ export function duplicateQuotation(id: string): Quotation | null {
     id: newId,
     quotationNumber: newQuotationNumber,
     date: dateStr,
-    store: original.store || 'Whitefield',
+    storeId: original.storeId || undefined,
+    store: original.store || '',
     salesPersonName: original.salesPersonName || '',
     quotationCreatedBy: original.quotationCreatedBy || '',
     referenceArchitectName: original.referenceArchitectName || '',
@@ -670,7 +880,7 @@ export function duplicateQuotation(id: string): Quotation | null {
     customer: {
       ...original.customer,
       date: dateStr,
-      store: original.store || 'Whitefield',
+      store: original.store || '',
       salesPersonName: original.salesPersonName || '',
       quotationCreatedBy: original.quotationCreatedBy || '',
       referenceArchitectName: original.referenceArchitectName || '',
@@ -713,6 +923,22 @@ export function hasMultipleQuotationsForCustomer(customerName: string): boolean 
   return (row?.cnt || 0) > 1;
 }
 
+export function assignQuotationStore(id: string, storeId: StoreId): Quotation | null {
+  const resolved = resolveCanonicalStore(storeId);
+  if (!resolved) {
+    throw new Error(`Invalid target store: ${storeId}`);
+  }
+  const database = getDb();
+  const existing = database.prepare('SELECT id FROM quotations WHERE id = ?').get(id);
+  if (!existing) return null;
+
+  database
+    .prepare('UPDATE quotations SET store_id = ?, store = ?, needs_store_review = 0, updated_at = ? WHERE id = ?')
+    .run(resolved.id, resolved.name, new Date().toISOString(), id);
+
+  return getQuotationById(id);
+}
+
 export function deleteQuotation(id: string): boolean {
   const database = getDb();
   const deleteTx = database.transaction(() => {
@@ -721,4 +947,183 @@ export function deleteQuotation(id: string): boolean {
   });
   deleteTx();
   return true;
+}
+
+// ---------------- Auth & Store Account Operations ----------------
+
+export function authenticateStoreAccount(username: string, password: string): AuthUser | null {
+  const cleanUser = (username || '').trim().toLowerCase();
+  if (!cleanUser || !password) return null;
+  const database = getDb();
+  const row = database
+    .prepare('SELECT * FROM store_accounts WHERE LOWER(username) = ? AND is_active = 1')
+    .get(cleanUser) as any;
+  if (!row) return null;
+
+  if (!verifyPassword(password, row.password_hash)) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role,
+    storeId: (row.store_id as StoreId | null) || null,
+    storeName: row.store_name,
+  };
+}
+
+export function getStoreAccountById(id: string): StoreAccountPublic | null {
+  const database = getDb();
+  const row = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(id) as any;
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role,
+    storeId: (row.store_id as StoreId | null) || null,
+    storeName: row.store_name,
+    isActive: row.is_active === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function getAllStoreAccounts(): StoreAccountPublic[] {
+  const database = getDb();
+  const rows = database
+    .prepare("SELECT * FROM store_accounts ORDER BY CASE WHEN role = 'ADMIN' THEN 0 ELSE 1 END, id ASC")
+    .all() as any[];
+  return rows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    role: row.role,
+    storeId: (row.store_id as StoreId | null) || null,
+    storeName: row.store_name,
+    isActive: row.is_active === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export function updateStoreAccountCredentials(
+  accountId: string,
+  opts: { newUsername?: string; newPassword?: string }
+): StoreAccountPublic {
+  const database = getDb();
+  const existing = database.prepare('SELECT * FROM store_accounts WHERE id = ?').get(accountId) as any;
+  if (!existing) {
+    throw new Error('Store account not found.');
+  }
+
+  const nextUsername = opts.newUsername ? opts.newUsername.trim().toLowerCase() : existing.username;
+  if (!nextUsername || nextUsername.length < 3) {
+    throw new Error('Username must be at least 3 characters.');
+  }
+  if (!/^[a-z0-9_.-]+$/.test(nextUsername)) {
+    throw new Error('Username may only contain letters, numbers, dots, underscores, or hyphens.');
+  }
+
+  const conflict = database
+    .prepare('SELECT id FROM store_accounts WHERE LOWER(username) = ? AND id != ?')
+    .get(nextUsername, accountId);
+  if (conflict) {
+    throw new Error(`Username "${nextUsername}" is already in use by another account.`);
+  }
+
+  let nextHash = existing.password_hash;
+  if (opts.newPassword !== undefined && opts.newPassword !== '') {
+    if (opts.newPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+    nextHash = hashPassword(opts.newPassword);
+  }
+
+  const now = new Date().toISOString();
+  database
+    .prepare('UPDATE store_accounts SET username = ?, password_hash = ?, updated_at = ? WHERE id = ?')
+    .run(nextUsername, nextHash, now, accountId);
+
+  return getStoreAccountById(accountId)!;
+}
+
+// ---------------- Store-Specific Sales Persons Operations ----------------
+
+export function getSalesPersonsByStore(storeId?: StoreId | null): SalesPerson[] {
+  const database = getDb();
+  const rows = storeId
+    ? (database
+        .prepare('SELECT * FROM sales_persons WHERE store_id = ? AND is_active = 1 ORDER BY LOWER(name) ASC')
+        .all(storeId) as any[])
+    : (database
+        .prepare('SELECT * FROM sales_persons WHERE is_active = 1 ORDER BY store_id ASC, LOWER(name) ASC')
+        .all() as any[]);
+
+  return rows.map((r) => ({
+    id: r.id,
+    storeId: r.store_id as StoreId,
+    name: r.name,
+    isActive: r.is_active === 1,
+    createdAt: r.created_at,
+  }));
+}
+
+export function isValidSalesPersonForStore(storeId: StoreId, name: string): boolean {
+  const cleanName = (name || '').trim();
+  if (!cleanName) return false;
+  const database = getDb();
+  const row = database
+    .prepare(
+      'SELECT 1 FROM sales_persons WHERE store_id = ? AND is_active = 1 AND LOWER(TRIM(name)) = LOWER(TRIM(?))'
+    )
+    .get(storeId, cleanName);
+  return !!row;
+}
+
+export function createSalesPerson(storeId: StoreId, name: string): SalesPerson {
+  const canonical = resolveCanonicalStore(storeId);
+  if (!canonical) {
+    throw new Error('Invalid store.');
+  }
+  const cleanName = (name || '').trim();
+  if (!cleanName) {
+    throw new Error('Sales person name is required.');
+  }
+  const database = getDb();
+  const existing = database
+    .prepare('SELECT * FROM sales_persons WHERE store_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))')
+    .get(canonical.id, cleanName) as any;
+
+  if (existing) {
+    if (existing.is_active === 0) {
+      database.prepare('UPDATE sales_persons SET is_active = 1, name = ? WHERE id = ?').run(cleanName, existing.id);
+    }
+    return {
+      id: existing.id,
+      storeId: existing.store_id as StoreId,
+      name: cleanName,
+      isActive: true,
+      createdAt: existing.created_at,
+    };
+  }
+
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  database
+    .prepare('INSERT INTO sales_persons (id, store_id, name, is_active, created_at) VALUES (?, ?, ?, 1, ?)')
+    .run(id, canonical.id, cleanName, now);
+
+  return {
+    id,
+    storeId: canonical.id,
+    name: cleanName,
+    isActive: true,
+    createdAt: now,
+  };
+}
+
+export function deleteSalesPerson(id: string): boolean {
+  const database = getDb();
+  const res = database.prepare('UPDATE sales_persons SET is_active = 0 WHERE id = ?').run(id);
+  return res.changes > 0;
 }

@@ -1,18 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getQuotationById, hasMultipleQuotationsForCustomer } from '@/lib/db';
+import { getQuotationById } from '@/lib/db';
 import { generateQuotationPdf } from '@/lib/pdf/pdfGenerator';
 import { buildQuotationPdfFilename } from '@/lib/utils/filename';
+import { canAccessQuotation, requireAuth } from '@/lib/auth/serverAuth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+
     const quotation = getQuotationById(params.id);
     if (!quotation) {
       return NextResponse.json({ error: 'Quotation not found' }, { status: 404 });
     }
+    if (!canAccessQuotation(auth.user, quotation)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You do not have permission to download another store’s quotation PDF.' },
+        { status: 403 }
+      );
+    }
 
     const pdfBuffer = await generateQuotationPdf(quotation);
-    const hasMultiple = hasMultipleQuotationsForCustomer(quotation.customer.name);
-    const filename = buildQuotationPdfFilename(quotation, hasMultiple);
+    const filename = buildQuotationPdfFilename(quotation);
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

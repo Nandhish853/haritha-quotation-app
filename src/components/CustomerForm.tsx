@@ -1,17 +1,30 @@
 'use client';
 
 import React from 'react';
-import { User, Phone, MapPin, Calendar, Building2, Briefcase, UserCheck, Compass, CalendarClock } from 'lucide-react';
-import { CustomerDetails, HARITHA_STORES } from '@/lib/types';
+import { User, Phone, MapPin, Calendar, Building2, Briefcase, UserCheck, Compass, CalendarClock, Lock } from 'lucide-react';
+import { AuthUser, CustomerDetails, HARITHA_STORES, SalesPerson } from '@/lib/types';
 
 interface CustomerFormProps {
   customer: CustomerDetails;
   onChange: (updated: CustomerDetails) => void;
   quotationNumber?: string;
+  user?: AuthUser | null;
+  salesPersons?: SalesPerson[];
+  loadingSalesPersons?: boolean;
 }
 
-export default function CustomerForm({ customer, onChange, quotationNumber }: CustomerFormProps) {
+export default function CustomerForm({
+  customer,
+  onChange,
+  quotationNumber,
+  user,
+  salesPersons = [],
+  loadingSalesPersons = false,
+}: CustomerFormProps) {
+  const isStoreLocked = user?.role === 'STORE';
+
   const handleChange = (field: keyof CustomerDetails, value: string) => {
+    if (field === 'store' && isStoreLocked) return;
     onChange({
       ...customer,
       [field]: value,
@@ -35,26 +48,30 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Store Selection (Required) */}
+        {/* Store Selection (Locked for Store Users, All 5 for Admin) */}
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Store Location <span className="text-red-500">*</span>
           </label>
           <div className="relative">
             <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <Building2 className="w-3.5 h-3.5" />
+              {isStoreLocked ? <Lock className="w-3.5 h-3.5 text-emerald-600" /> : <Building2 className="w-3.5 h-3.5" />}
             </div>
             <select
-              value={customer.store || ''}
+              aria-label="Store Location"
+              value={isStoreLocked && user?.storeName ? user.storeName : customer.store || ''}
               onChange={(e) => handleChange('store', e.target.value)}
+              disabled={isStoreLocked}
               className={`w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm border rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 font-bold ${
-                customer.store
-                  ? 'bg-slate-50 border-slate-300 text-slate-900'
-                  : 'bg-red-50/50 border-red-300 text-red-600'
+                isStoreLocked
+                  ? 'bg-emerald-50/70 border-emerald-300 text-emerald-900 cursor-not-allowed'
+                  : customer.store
+                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                    : 'bg-red-50/50 border-red-300 text-red-600'
               }`}
               required
             >
-              <option value="">Select Store ▼</option>
+              {!isStoreLocked && <option value="">Select Store ▼</option>}
               {HARITHA_STORES.map((s) => (
                 <option key={s.id} value={s.name}>
                   {s.name}
@@ -64,7 +81,7 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
           </div>
         </div>
 
-        {/* Sales Person Name (Before Customer Name) */}
+        {/* Store-Specific Sales Person Dropdown (Before Customer Name) */}
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Sales Person Name <span className="text-red-500">*</span>
@@ -73,14 +90,33 @@ export default function CustomerForm({ customer, onChange, quotationNumber }: Cu
             <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
               <Briefcase className="w-3.5 h-3.5" />
             </div>
-            <input
-              type="text"
-              placeholder="e.g. Nandish"
+            <select
+              aria-label="Sales Person Name"
               value={customer.salesPersonName || ''}
               onChange={(e) => handleChange('salesPersonName', e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 focus:border-slate-800 font-medium text-slate-900"
+              disabled={loadingSalesPersons || (!customer.store && !isStoreLocked)}
+              className={`w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm border rounded-md focus:outline-none focus:ring-1 focus:ring-slate-800 font-medium ${
+                customer.salesPersonName
+                  ? 'bg-white border-slate-300 text-slate-900'
+                  : 'bg-white border-slate-300 text-slate-600'
+              }`}
               required
-            />
+            >
+              <option value="">
+                {loadingSalesPersons
+                  ? 'Loading sales persons...'
+                  : !customer.store && !isStoreLocked
+                    ? 'Select Store first ▼'
+                    : salesPersons.length === 0
+                      ? 'No sales persons assigned'
+                      : 'Select Sales Person ▼'}
+              </option>
+              {salesPersons.map((sp) => (
+                <option key={sp.id} value={sp.name}>
+                  {sp.name}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

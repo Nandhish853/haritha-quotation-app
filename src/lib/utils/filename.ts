@@ -14,24 +14,52 @@ function sanitizeFilenameSegment(value: string): string {
 }
 
 /**
- * Builds the standardized PDF download filename using the customer's name first:
- * - Single quotation for customer: <CustomerName>.pdf (e.g. Murthy.pdf)
- * - Multiple quotations for same customer: <CustomerName>_<QuotationNumber>.pdf (e.g. Murthy_HE-2026-0001.pdf)
+ * Extracts a safe YYYY-MM-DD date segment from the quotation's creation timestamp
+ * (or falls back to the quotation's date string if createdAt is unavailable).
+ */
+function extractQuotationDateSegment(createdAt?: string | null, displayDate?: string | null): string {
+  const rawCreated = (createdAt || '').trim();
+  if (rawCreated) {
+    const isoDate = /^(\d{4}-\d{2}-\d{2})/.exec(rawCreated);
+    if (isoDate) return isoDate[1];
+    const parsed = new Date(rawCreated);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString().slice(0, 10);
+    }
+  }
+
+  const rawDate = (displayDate || '').trim();
+  const ddmmyyyy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(rawDate);
+  if (ddmmyyyy) {
+    return `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
+  }
+  const yyyymmdd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
+  if (yyyymmdd) {
+    return rawDate;
+  }
+
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Builds the standardized PDF download filename:
+ * <CustomerName>_<QuotationNumber>_<Date>.pdf
+ * Example: Murthy_HE-2026-0001_2026-12-07.pdf
  */
 export function buildQuotationPdfFilename(
-  quotation: Pick<Quotation, 'quotationNumber' | 'customer'>,
-  hasMultipleForCustomer: boolean = false
+  quotation: Pick<Quotation, 'quotationNumber' | 'customer' | 'createdAt' | 'date'>,
+  _hasMultipleForCustomer: boolean = true
 ): string {
   const rawCustomer = quotation.customer?.name || 'Customer';
   const rawNumber = quotation.quotationNumber || 'Quotation';
 
   const customerPart = sanitizeFilenameSegment(rawCustomer) || 'Customer';
   const numberPart = sanitizeFilenameSegment(rawNumber) || 'Quotation';
+  const datePart = sanitizeFilenameSegment(
+    extractQuotationDateSegment(quotation.createdAt, quotation.date)
+  );
 
-  if (hasMultipleForCustomer) {
-    return `${customerPart}_${numberPart}.pdf`;
-  }
-  return `${customerPart}.pdf`;
+  return `${customerPart}_${numberPart}_${datePart}.pdf`;
 }
 
 /**
