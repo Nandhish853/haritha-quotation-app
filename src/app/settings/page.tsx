@@ -3,9 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Navigation from '@/components/Navigation';
 import { useCurrentUser } from '@/components/useCurrentUser';
+import { useStores } from '@/components/useStores';
 import {
   DealershipSettings,
-  HARITHA_STORES,
   SalesPerson,
   StoreAccountPublic,
   StoreId,
@@ -28,6 +28,8 @@ import {
 
 export default function SettingsPage() {
   const { user, authLoading } = useCurrentUser();
+  const isAdminOrSuper = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  const availableStores = useStores(isAdminOrSuper);
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
   const [accounts, setAccounts] = useState<StoreAccountPublic[]>([]);
   const [salesPersons, setSalesPersons] = useState<SalesPerson[]>([]);
@@ -62,17 +64,20 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user || user.role !== 'ADMIN') {
+    if (!user || !isAdminOrSuper) {
       setLoading(false);
       return;
     }
+    if (availableStores.length > 0 && !availableStores.some((s) => s.id === selectedSpStore)) {
+      setSelectedSpStore(availableStores[0].id);
+    }
     fetchAllAdminData();
-  }, [authLoading, user]);
+  }, [authLoading, user, isAdminOrSuper]);
 
   useEffect(() => {
-    if (!user || user.role !== 'ADMIN') return;
+    if (!user || !isAdminOrSuper) return;
     fetchSalesPersons(selectedSpStore);
-  }, [user, selectedSpStore]);
+  }, [user, isAdminOrSuper, selectedSpStore]);
 
   const fetchAllAdminData = async () => {
     setLoading(true);
@@ -318,7 +323,7 @@ export default function SettingsPage() {
     );
   }
 
-  if (!user || user.role !== 'ADMIN') {
+  if (!user || !isAdminOrSuper) {
     return (
       <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900">
         <Navigation user={user} />
@@ -602,7 +607,7 @@ export default function SettingsPage() {
               onChange={(e) => setSelectedSpStore(e.target.value as StoreId)}
               className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded font-bold text-slate-900"
             >
-              {HARITHA_STORES.map((s) => (
+              {availableStores.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
@@ -615,7 +620,7 @@ export default function SettingsPage() {
               type="text"
               value={newSpName}
               onChange={(e) => setNewSpName(e.target.value)}
-              placeholder={`Add sales person to ${HARITHA_STORES.find((s) => s.id === selectedSpStore)?.name || selectedSpStore}...`}
+              placeholder={`Add sales person to ${availableStores.find((s) => s.id === selectedSpStore)?.name || selectedSpStore}...`}
               className="flex-grow px-3 py-1.5 text-xs sm:text-sm bg-white border border-slate-300 rounded text-slate-900"
             />
             <button

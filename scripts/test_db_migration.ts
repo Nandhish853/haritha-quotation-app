@@ -9,11 +9,12 @@ function assert(cond: any, msg: string) {
   if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
 }
 
+async function runMigrationTest() {
 console.log('=== DATABASE MIGRATION, INTEGRITY & STORE CREDENTIAL CHECK ===\n');
 
 // 1. Run safe migrations on existing production/local DB (data/haritha.db)
 const db = getDb();
-runSafeMigrations(db);
+await runSafeMigrations(db);
 
 const counts = db
   .prepare('SELECT store, store_id, needs_store_review, COUNT(*) as cnt FROM quotations GROUP BY store, store_id, needs_store_review')
@@ -24,18 +25,23 @@ assert(counts.some((c) => c.store_id === 'whitefield' && c.cnt >= 100), 'Whitefi
 assert(counts.some((c) => c.store_id === 'battarahalli' && c.cnt >= 10), 'Battarahalli historical quotations preserved');
 assert(counts.some((c) => c.store_id === 'basavanagudi' && c.cnt >= 9), 'Basavanagudi historical quotations preserved');
 
-// 2. Verify all 5 stores + admin exist with scrypt hashed passwords (never plain text)
-const accounts = getAllStoreAccounts();
-assert(accounts.length === 6, `Expected 6 accounts (1 admin + 5 stores), got ${accounts.length}`);
+// 2. Verify all 5 stores + admin + super_admin exist with scrypt hashed passwords (never plain text)
+const accounts = await getAllStoreAccounts();
+assert(accounts.length >= 7, `Expected >= 7 accounts (super_admin + admin + 5 stores), got ${accounts.length}`);
+assert(accounts.some((a) => a.role === 'SUPER_ADMIN'), 'SUPER_ADMIN account must be seeded');
+assert(accounts.some((a) => a.role === 'ADMIN'), 'ADMIN account must be seeded');
+for (const s of HARITHA_STORES) {
+  assert(accounts.some((a) => a.role === 'STORE' && a.storeId === s.id), `Missing STORE account for ${s.id}`);
+}
 const rawAccountRows = db.prepare('SELECT id, password_hash FROM store_accounts').all() as Array<{ id: string; password_hash: string }>;
 for (const row of rawAccountRows) {
   assert(row.password_hash.startsWith('scrypt:') && row.password_hash.split(':').length === 3, `Weak/unhashed password for ${row.id}`);
 }
-console.log('✓ All 6 accounts (admin + 5 stores) seeded with salted scrypt password hashes.');
+console.log('✓ All 7+ accounts (super_admin + admin + 5 stores) seeded with salted scrypt password hashes.');
 
 // 3. Verify store-specific sales persons across all 5 stores
 for (const s of HARITHA_STORES) {
-  const sps = getSalesPersonsByStore(s.id);
+  const sps = await getSalesPersonsByStore(s.id);
   assert(sps.length > 0, `Expected sales persons for ${s.name}`);
   assert(sps.every((sp) => sp.storeId === s.id), `Misassigned sales person in ${s.name}`);
   console.log(`✓ ${s.name} sales persons: [${sps.map((x) => x.name).join(', ')}]`);
@@ -87,7 +93,7 @@ tmpDb.prepare("INSERT INTO quotations (id, quotation_number, quotation_date, sto
 tmpDb.prepare("INSERT INTO quotations (id, quotation_number, quotation_date, store, customer_name, created_at, updated_at) VALUES ('q-unk', 'HE-3', '01/01/2026', 'Old Unmapped Branch', 'C3', ?, ?)").run(now, now);
 tmpDb.prepare("INSERT INTO quotations (id, quotation_number, quotation_date, store, customer_name, created_at, updated_at) VALUES ('q-empty', 'HE-4', '01/01/2026', '', 'C4', ?, ?)").run(now, now);
 
-runSafeMigrations(tmpDb);
+await runSafeMigrations(tmpDb);
 
 const rWf = tmpDb.prepare("SELECT store_id, needs_store_review FROM quotations WHERE id = 'q-wf'").get() as any;
 const rHk = tmpDb.prepare("SELECT store_id, needs_store_review FROM quotations WHERE id = 'q-hk'").get() as any;
@@ -102,3 +108,9 @@ assert(rUnk.store_id === null && rUnk.needs_store_review === 1, 'Unknown store m
 assert(rEmpty.store_id === null && rEmpty.needs_store_review === 1, 'Empty store must be flagged, not guessed');
 console.log('✓ Unidentifiable legacy store records safely flagged for administrator review instead of guessing.');
 console.log('\n=== ALL DATABASE MIGRATION & ACCOUNT INTEGRITY CHECKS PASSED! ===');
+}
+
+runMigrationTest().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -42,12 +42,12 @@ function makeItem(overrides: Partial<QuotationItem> = {}): QuotationItem {
 async function runTests() {
   console.log('=== HARITHA ENTERPRISES — NEW FEATURES VERIFICATION SUITE ===\n');
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const ts = Date.now();
 
   // 1-5: Sales Person Name, Created By, Customer Name, Optional Architect & Follow-Up Date
   console.log('--- 1-5: Saving & Retrieving New Quotation Fields ---');
-  const q1Num = getNextQuotationNumber();
+  const q1Num = await getNextQuotationNumber();
   const q1: Quotation = {
     id: `feat-q1-${ts}`,
     quotationNumber: q1Num,
@@ -109,9 +109,9 @@ async function runTests() {
     updatedAt: new Date().toISOString(),
     status: 'GENERATED',
   };
-  createQuotation(q1);
+  await createQuotation(q1);
 
-  const fetchedQ1 = getQuotationById(q1.id);
+  const fetchedQ1 = await getQuotationById(q1.id);
   if (!fetchedQ1) throw new Error('Failed to fetch saved quotation q1');
   if (fetchedQ1.salesPersonName !== 'Nandish') throw new Error('Sales Person Name mismatch');
   if (fetchedQ1.quotationCreatedBy !== 'Kiran Staff') throw new Error('Quotation Created By mismatch');
@@ -121,7 +121,7 @@ async function runTests() {
   console.log('✓ Sales Person, Created By, Customer, Architect, Follow-up Date persisted accurately.\n');
 
   // Optional fields omitted check
-  const q2Num = getNextQuotationNumber();
+  const q2Num = await getNextQuotationNumber();
   const q2: Quotation = {
     ...q1,
     id: `feat-q2-${ts}`,
@@ -137,11 +137,11 @@ async function runTests() {
     totalMrp: 179990,
     grandTotal: 159992,
   };
-  createQuotation(q2);
+  await createQuotation(q2);
 
   // 6 & 7: Sales person separation & non-overwrite for same customer
   console.log('--- 6 & 7: Sales Person Separation & Non-Overwrite ---');
-  const q3Num = getNextQuotationNumber();
+  const q3Num = await getNextQuotationNumber();
   const q3: Quotation = {
     ...q1,
     id: `feat-q3-${ts}`,
@@ -155,10 +155,10 @@ async function runTests() {
     },
     items: [makeItem()],
   };
-  createQuotation(q3);
+  await createQuotation(q3);
 
-  const nandishQuotes = getAllQuotations(undefined, 'Nandish');
-  const raviQuotes = getAllQuotations(undefined, 'Ravi');
+  const nandishQuotes = await getAllQuotations(undefined, 'Nandish');
+  const raviQuotes = await getAllQuotations(undefined, 'Ravi');
   const nandishMurthy = nandishQuotes.filter((q) => q.customer.name === 'Murthy Rao');
   if (nandishMurthy.length < 2) {
     throw new Error(`Expected >=2 quotations for Nandish -> Murthy Rao without overwrite, got ${nandishMurthy.length}`);
@@ -202,18 +202,18 @@ async function runTests() {
   if (fetchedQ1.status !== 'New Quotation Shared') {
     throw new Error(`Expected default status 'New Quotation Shared', got ${fetchedQ1.status}`);
   }
-  const countBeforeStatusUpdate = getAllQuotations().length;
+  const countBeforeStatusUpdate = (await getAllQuotations()).length;
   for (const st of QUOTATION_STATUS_OPTIONS) {
-    const updated = updateQuotationStatus(fetchedQ1.id, st);
+    const updated = await updateQuotationStatus(fetchedQ1.id, st);
     if (!updated || updated.status !== st) {
       throw new Error(`Status update failed for ${st}`);
     }
-    const reFetched = getQuotationById(fetchedQ1.id);
+    const reFetched = await getQuotationById(fetchedQ1.id);
     if (!reFetched || reFetched.status !== st || reFetched.grandTotal !== fetchedQ1.grandTotal || reFetched.items.length !== fetchedQ1.items.length) {
       throw new Error(`Status persistence or data integrity check failed for ${st}`);
     }
   }
-  if (getAllQuotations().length !== countBeforeStatusUpdate) {
+  if ((await getAllQuotations()).length !== countBeforeStatusUpdate) {
     throw new Error('Updating status must not create a new quotation');
   }
   console.log('✓ All 5 quotation status options persisted cleanly without duplicating or altering quotation data.\n');
@@ -314,16 +314,16 @@ async function runTests() {
   console.log('--- 13: Legacy Quotation Opening Compatibility ---');
   const db = getDb();
   const legacyId = `legacy-${ts}`;
-  const legacyNum = getNextQuotationNumber();
+  const legacyNum = await getNextQuotationNumber();
   db.prepare(`
     INSERT INTO quotations (
       id, quotation_number, quotation_date, store, customer_name, customer_phone, customer_email, customer_address,
       total_qty, total_mrp, total_discount, grand_total, notes, bank_details, company_info, created_at, updated_at, status
     ) VALUES (?, ?, '18/08/2026', 'Whitefield', 'Legacy Customer', '', '', '', 1, 50000, 10000, 40000, '[]', '{}', '{"companyName":"HARITHA ENTERPRISES"}', ?, ?, 'GENERATED')
   `).run(legacyId, legacyNum, new Date().toISOString(), new Date().toISOString());
-  incrementQuotationSequence();
+  await incrementQuotationSequence();
 
-  const legacyFetched = getQuotationById(legacyId);
+  const legacyFetched = await getQuotationById(legacyId);
   if (!legacyFetched || legacyFetched.customer.name !== 'Legacy Customer') {
     throw new Error('Legacy quotation failed to load');
   }

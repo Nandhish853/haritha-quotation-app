@@ -14,9 +14,9 @@ export async function searchOfficialProduct(
     return { product: null, message: 'Please enter a valid model number.' };
   }
 
-  // 1. Check SQLite Cache unless forceRefresh is requested
+  // 1. Check DB Cache unless forceRefresh is requested
   if (!forceRefresh) {
-    const cached = getCachedProduct(model);
+    const cached = await getCachedProduct(model);
     if (cached) {
       return { product: cached, fromCache: true };
     }
@@ -58,8 +58,8 @@ export async function searchOfficialProduct(
   }
 
   if (product) {
-    // Save to persistent SQLite cache
-    saveCachedProduct(product);
+    // Save to persistent database cache
+    await saveCachedProduct(product);
     return { product, fromCache: false };
   }
 

@@ -111,10 +111,10 @@ async function runValidationTests() {
   // TEST 5: PDF Verification (Header, Brands, Overrides, Grand Total)
   // -------------------------------------------------------------
   console.log('--- TEST 5: PDF HTML & Binary Generation Verification ---');
-  const settings = getSettings();
+  const settings = await getSettings();
   const sampleQuotation: Quotation = {
     id: `val-quote-${Date.now()}`,
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     date: '20/08/2026',
     store: 'Whitefield',
     customer: {
@@ -153,7 +153,7 @@ async function runValidationTests() {
     status: 'GENERATED',
   };
 
-  createQuotation(sampleQuotation);
+  await createQuotation(sampleQuotation);
 
   // Generate HTML and check content
   const html = await generateQuotationHtml(sampleQuotation);

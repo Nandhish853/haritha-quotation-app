@@ -7,8 +7,8 @@ import path from 'path';
 async function generateTestQuotation() {
   console.log('=== GENERATING USER REQUIRED TEST QUOTATION (murthy / Whitefield / BEL554MH2I) ===\n');
 
-  const settings = getSettings();
-  const quotationNumber = getNextQuotationNumber();
+  const settings = await getSettings();
+  const quotationNumber = await getNextQuotationNumber();
 
   const item: QuotationItem = {
     id: `item-murthy-${Date.now()}`,
@@ -76,7 +76,7 @@ async function generateTestQuotation() {
   };
 
   // Save to DB
-  createQuotation(quotation);
+  await createQuotation(quotation);
   console.log(`✓ Created quotation record ${quotation.quotationNumber} in database.`);
 
   // Generate HTML

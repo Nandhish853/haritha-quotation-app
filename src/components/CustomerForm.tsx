@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { User, Phone, MapPin, Calendar, Building2, Briefcase, UserCheck, Compass, CalendarClock, Lock } from 'lucide-react';
-import { AuthUser, CustomerDetails, HARITHA_STORES, SalesPerson } from '@/lib/types';
+import { AuthUser, CustomerDetails, SalesPerson } from '@/lib/types';
+import { useStores } from './useStores';
 
 interface CustomerFormProps {
   customer: CustomerDetails;
@@ -22,6 +23,7 @@ export default function CustomerForm({
   loadingSalesPersons = false,
 }: CustomerFormProps) {
   const isStoreLocked = user?.role === 'STORE';
+  const availableStores = useStores(!!user && !isStoreLocked);
 
   const handleChange = (field: keyof CustomerDetails, value: string) => {
     if (field === 'store' && isStoreLocked) return;
@@ -72,7 +74,7 @@ export default function CustomerForm({
               required
             >
               {!isStoreLocked && <option value="">Select Store ▼</option>}
-              {HARITHA_STORES.map((s) => (
+              {availableStores.map((s) => (
                 <option key={s.id} value={s.name}>
                   {s.name}
                 </option>

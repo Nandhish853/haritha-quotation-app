@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 
 async function testPdf() {
-  const quotations = getAllQuotations();
+  const quotations = await getAllQuotations();
   if (quotations.length === 0) {
     console.log('No quotations found');
     return;

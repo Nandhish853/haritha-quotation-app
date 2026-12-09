@@ -329,7 +329,7 @@ async function runSecurityTests() {
     // Double-check DB-level direct helper enforcement too
     let caughtForbidden = false;
     try {
-      resetStoreAccountByAdmin('admin', secondAdminId, { newPassword: 'DirectHelper#999' });
+      await resetStoreAccountByAdmin('admin', secondAdminId, { newPassword: 'DirectHelper#999' });
     } catch {
       caughtForbidden = true;
     }

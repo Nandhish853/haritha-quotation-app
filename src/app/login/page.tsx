@@ -361,6 +361,15 @@ function LoginFormInner() {
               <p className="text-[11px] text-slate-500 text-center pt-1">
                 Each store’s quotations, customers, and sales persons are strictly isolated. Store users must contact an administrator to reset store passwords.
               </p>
+
+              <div className="pt-2 border-t border-slate-100 text-center">
+                <a
+                  href="/super-admin/login"
+                  className="text-[11px] font-semibold text-slate-600 hover:text-red-600 transition-colors"
+                >
+                  Enterprise Super Admin Portal &rarr;
+                </a>
+              </div>
             </form>
           )}
 

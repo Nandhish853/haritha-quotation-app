@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth/session';
 
-const PUBLIC_PATHS = new Set(['/login']);
+const PUBLIC_PATHS = new Set(['/login', '/super-admin/login']);
 const PUBLIC_ASSET_PREFIXES = ['/_next/', '/favicon.ico'];
 const PUBLIC_ASSET_EXTENSIONS = ['.png', '.svg', '.jpg', '.jpeg', '.webp', '.ico', '.css', '.js'];
 
 const PUBLIC_AUTH_ROUTES = new Set([
   '/api/auth/login',
+  '/api/auth/super-admin/login',
   '/api/auth/logout',
   '/api/auth/me',
   '/api/auth/admin-recovery/status',
@@ -25,7 +26,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Only allow public auth & recovery endpoints; protected endpoints like /api/auth/change-password require session
+  // Only allow public auth & recovery endpoints; protected endpoints require session
   if (PUBLIC_AUTH_ROUTES.has(pathname)) {
     return NextResponse.next();
   }
@@ -35,7 +36,9 @@ export async function middleware(req: NextRequest) {
 
   if (PUBLIC_PATHS.has(pathname)) {
     if (user) {
-      return NextResponse.redirect(new URL('/', req.url));
+      return NextResponse.redirect(
+        new URL(user.role === 'SUPER_ADMIN' ? '/super-admin' : '/', req.url)
+      );
     }
     return NextResponse.next();
   }
@@ -47,11 +50,24 @@ export async function middleware(req: NextRequest) {
         { status: 401 }
       );
     }
-    const loginUrl = new URL('/login', req.url);
-    if (pathname !== '/') {
+    const loginPath = pathname.startsWith('/super-admin') ? '/super-admin/login' : '/login';
+    const loginUrl = new URL(loginPath, req.url);
+    if (pathname !== '/' && pathname !== '/super-admin') {
       loginUrl.searchParams.set('next', pathname);
     }
     return NextResponse.redirect(loginUrl);
+  }
+
+  // Enforce SUPER_ADMIN-only boundary at Edge layer (backend routes ALSO verify DB role)
+  if (pathname.startsWith('/api/super-admin')) {
+    if (user.role !== 'SUPER_ADMIN') {
+      return NextResponse.json(
+        { error: 'Forbidden: Super Admin authority is required for this endpoint.' },
+        { status: 403 }
+      );
+    }
+  } else if (pathname.startsWith('/super-admin') && user.role !== 'SUPER_ADMIN') {
+    return NextResponse.redirect(new URL('/', req.url));
   }
 
   return NextResponse.next();

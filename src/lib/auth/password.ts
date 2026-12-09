@@ -84,6 +84,7 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
  */
 export function getBootstrapAccountPassword(accountId: string): string {
   const envMap: Record<string, string | undefined> = {
+    super_admin: process.env.HARITHA_SUPER_ADMIN_PASSWORD,
     admin: process.env.HARITHA_ADMIN_PASSWORD,
     whitefield: process.env.HARITHA_PASSWORD_WHITEFIELD,
     battarahalli: process.env.HARITHA_PASSWORD_BATTARAHALLI,
@@ -97,7 +98,9 @@ export function getBootstrapAccountPassword(accountId: string): string {
     return fromEnv.trim();
   }
 
+  // Note: For production cloud deployments, always set HARITHA_*_PASSWORD env vars.
   const bootstrapDefaults: Record<string, string> = {
+    super_admin: 'HarithaSuperAdmin#2026',
     admin: 'HarithaAdmin#2026',
     whitefield: 'Haritha@WF2026',
     battarahalli: 'Haritha@BH2026',

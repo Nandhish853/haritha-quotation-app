@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
     const auth = await requireAuth(req);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const products = getAllCachedProducts();
+    const products = await getAllCachedProducts();
     return NextResponse.json({ products });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

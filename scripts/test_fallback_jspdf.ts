@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 
 async function testFallback() {
-  const quote = getQuotationById('quote-murthy-1787509490000') || {
+  const quote = (await getQuotationById('quote-murthy-1787509490000')) || {
     id: 'quote-test-fallback',
     quotationNumber: 'HE-2026-0002',
     date: '23/08/2026',

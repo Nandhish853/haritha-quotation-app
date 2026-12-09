@@ -11,7 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const auth = await requireAuth(req);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const quotation = getQuotationById(params.id);
+    const quotation = await getQuotationById(params.id);
     if (!quotation) {
       return NextResponse.json({ error: 'Quotation not found' }, { status: 404 });
     }

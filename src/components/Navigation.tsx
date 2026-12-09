@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { History, Settings, Database, PlusCircle, FolderOpen, Building2, ShieldCheck, LogOut } from 'lucide-react';
+import { History, Settings, Database, PlusCircle, FolderOpen, Building2, ShieldCheck, Crown, LogOut } from 'lucide-react';
 import { AuthUser } from '@/lib/types';
 import { useCurrentUser } from './useCurrentUser';
 
@@ -17,20 +17,24 @@ export default function Navigation({ user: userProp }: NavigationProps) {
   const activeUser = userProp !== undefined ? userProp : fetchedUser;
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const isAdminOrSuper = activeUser?.role === 'ADMIN' || activeUser?.role === 'SUPER_ADMIN';
+
   const navItems = [
+    ...(activeUser?.role === 'SUPER_ADMIN' ? [{ href: '/super-admin', label: 'Super Admin', icon: Crown }] : []),
     { href: '/', label: 'New Quotation', icon: PlusCircle },
     { href: '/history', label: 'Quotation History', icon: History },
     { href: '/sales-history', label: 'Sales Person History', icon: FolderOpen },
     { href: '/cache', label: 'Product Cache', icon: Database },
-    ...(activeUser?.role === 'ADMIN' ? [{ href: '/settings', label: 'Settings', icon: Settings }] : []),
+    ...(isAdminOrSuper ? [{ href: '/settings', label: 'Settings', icon: Settings }] : []),
   ];
 
   const handleLogout = async () => {
+    const redirectPath = activeUser?.role === 'SUPER_ADMIN' ? '/super-admin/login' : '/login';
     setLoggingOut(true);
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
-      window.location.href = '/login';
+      window.location.href = redirectPath;
     }
   };
 
@@ -90,17 +94,27 @@ export default function Navigation({ user: userProp }: NavigationProps) {
                 <span
                   data-testid="active-store-badge"
                   className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                    activeUser.role === 'ADMIN'
-                      ? 'bg-red-600/20 text-red-200 border-red-500/40'
-                      : 'bg-emerald-600/20 text-emerald-200 border-emerald-500/40'
+                    activeUser.role === 'SUPER_ADMIN'
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                      : activeUser.role === 'ADMIN'
+                        ? 'bg-red-600/20 text-red-200 border-red-500/40'
+                        : 'bg-emerald-600/20 text-emerald-200 border-emerald-500/40'
                   }`}
                 >
-                  {activeUser.role === 'ADMIN' ? (
+                  {activeUser.role === 'SUPER_ADMIN' ? (
+                    <Crown className="w-3.5 h-3.5 text-amber-300" />
+                  ) : activeUser.role === 'ADMIN' ? (
                     <ShieldCheck className="w-3.5 h-3.5 text-red-400" />
                   ) : (
                     <Building2 className="w-3.5 h-3.5 text-emerald-400" />
                   )}
-                  <span>{activeUser.role === 'ADMIN' ? 'Admin' : activeUser.storeName}</span>
+                  <span>
+                    {activeUser.role === 'SUPER_ADMIN'
+                      ? 'Super Admin'
+                      : activeUser.role === 'ADMIN'
+                        ? 'Admin'
+                        : activeUser.storeName}
+                  </span>
                 </span>
 
                 <button

@@ -47,7 +47,7 @@ async function runSeedAndVerification() {
   }
 
   console.log('\n3. Testing Quotation Creation & Database Persistence...');
-  const settings = getSettings();
+  const settings = await getSettings();
   const quotationItems = fetchedProducts.slice(0, 4).map((p, idx) => {
     const discounts = [30, 25, 20, 15];
     const dVal = discounts[idx] || 25;
@@ -76,7 +76,7 @@ async function runSeedAndVerification() {
 
   const totals = calculateQuotationTotals(quotationItems);
 
-  const qNum = getNextQuotationNumber();
+  const qNum = await getNextQuotationNumber();
   const sampleQuotation = {
     id: `test-quotation-${Date.now()}`,
     quotationNumber: qNum,
@@ -116,10 +116,10 @@ async function runSeedAndVerification() {
     status: 'GENERATED' as const,
   };
 
-  createQuotation(sampleQuotation);
+  await createQuotation(sampleQuotation);
   console.log(`Saved sample quotation: ${sampleQuotation.quotationNumber} with Grand Total: ${formatINR(sampleQuotation.grandTotal)}`);
 
-  const fetchedQuotation = getQuotationById(sampleQuotation.id);
+  const fetchedQuotation = await getQuotationById(sampleQuotation.id);
   console.log(`Verified retrieval: ${fetchedQuotation?.quotationNumber} (${fetchedQuotation?.items.length} items)`);
 
   console.log('\n4. Testing PDF Generation...');

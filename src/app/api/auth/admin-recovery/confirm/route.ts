@@ -18,7 +18,7 @@ function getClientIp(req: NextRequest): string {
 export async function POST(req: NextRequest) {
   try {
     const clientIp = getClientIp(req);
-    const limit = checkAuthRateLimit(`recovery-confirm:${clientIp}`, 10, 15 * 60 * 1000);
+    const limit = await checkAuthRateLimit(`recovery-confirm:${clientIp}`, 10, 15 * 60 * 1000);
     if (!limit.allowed) {
       return NextResponse.json(
         { error: `Too many recovery attempts. Try again in ${limit.retryAfterSeconds} seconds.` },
@@ -43,6 +43,8 @@ export async function POST(req: NextRequest) {
 
     const token = typeof body?.token === 'string' ? body.token.trim() : '';
     const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+    const portal: 'ADMIN' | 'SUPER_ADMIN' | undefined =
+      body?.portal === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : body?.portal === 'ADMIN' ? 'ADMIN' : undefined;
 
     if (!token || !newPassword) {
       return NextResponse.json(
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    consumeAdminRecoveryToken(token, newPassword);
+    await consumeAdminRecoveryToken(token, newPassword, portal);
 
     return NextResponse.json(
       {

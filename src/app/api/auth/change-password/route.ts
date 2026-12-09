@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const updatedUser = changeOwnAdminPassword(auth.user.id, currentPassword, newPassword);
+    const updatedUser = await changeOwnAdminPassword(auth.user.id, currentPassword, newPassword);
     const rotatedToken = await signSessionToken(updatedUser);
 
     const res = NextResponse.json({

@@ -74,7 +74,7 @@ export default function Home() {
     let cancelled = false;
     setLoadingSalesPersons(true);
     const url =
-      user.role === 'ADMIN' && customer.store
+      (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') && customer.store
         ? `/api/sales-persons?storeId=${encodeURIComponent(customer.store)}`
         : '/api/sales-persons';
 

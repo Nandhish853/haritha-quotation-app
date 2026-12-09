@@ -1,35 +1,55 @@
 export type Brand = 'BOSCH' | 'SIEMENS' | 'OTHER';
 
-export type StoreId = 'whitefield' | 'battarahalli' | 'basavanagudi' | 'hoskote' | 'kolar';
-export type StoreName = 'Whitefield' | 'Battarahalli' | 'Basavanagudi' | 'Hoskote' | 'Kolar';
+export type StoreId = string;
+export type StoreName = string;
 
 export interface StoreInfo {
   id: StoreId;
   name: StoreName;
+  address?: string;
+  phone?: string;
+  email?: string;
+  isActive?: boolean;
+  createdBy?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export const HARITHA_STORES: StoreInfo[] = [
-  { id: 'whitefield', name: 'Whitefield' },
-  { id: 'battarahalli', name: 'Battarahalli' },
-  { id: 'basavanagudi', name: 'Basavanagudi' },
-  { id: 'hoskote', name: 'Hoskote' },
-  { id: 'kolar', name: 'Kolar' },
+  { id: 'whitefield', name: 'Whitefield', isActive: true },
+  { id: 'battarahalli', name: 'Battarahalli', isActive: true },
+  { id: 'basavanagudi', name: 'Basavanagudi', isActive: true },
+  { id: 'hoskote', name: 'Hoskote', isActive: true },
+  { id: 'kolar', name: 'Kolar', isActive: true },
 ];
 
-export function resolveCanonicalStore(raw?: string | null): StoreInfo | null {
+export function resolveCanonicalStore(
+  raw?: string | null,
+  availableStores: StoreInfo[] = HARITHA_STORES
+): StoreInfo | null {
   const val = String(raw || '')
     .trim()
     .toLowerCase();
   if (!val) return null;
-  for (const s of HARITHA_STORES) {
-    if (s.id === val || s.name.toLowerCase() === val) {
+  for (const s of availableStores) {
+    if (s.id.toLowerCase() === val || s.name.toLowerCase() === val) {
       return s;
     }
   }
   return null;
 }
 
-export type UserRole = 'STORE' | 'ADMIN';
+export type UserRole = 'STORE' | 'ADMIN' | 'SUPER_ADMIN';
+
+export const ADMIN_PERMISSION_OPTIONS = [
+  'MANAGE_STORE_CREDENTIALS',
+  'MANAGE_SALES_PERSONS',
+  'MANAGE_SETTINGS',
+  'VIEW_ALL_QUOTATIONS',
+  'UPDATE_QUOTATION_STATUS',
+] as const;
+
+export type AdminPermission = (typeof ADMIN_PERMISSION_OPTIONS)[number];
 
 export interface AuthUser {
   id: string;
@@ -37,6 +57,11 @@ export interface AuthUser {
   role: UserRole;
   storeId: StoreId | null;
   storeName: string;
+  fullName?: string;
+  email?: string;
+  storeScope?: 'ALL' | 'ASSIGNED';
+  assignedStoreIds?: string[];
+  permissions?: string[];
   tokenVersion?: number;
 }
 
@@ -46,10 +71,17 @@ export interface StoreAccountPublic {
   role: UserRole;
   storeId: StoreId | null;
   storeName: string;
+  fullName?: string;
+  email?: string;
+  storeScope?: 'ALL' | 'ASSIGNED';
+  assignedStoreIds?: string[];
+  permissions?: string[];
   isActive: boolean;
   tokenVersion?: number;
   recoveryEmail?: string | null;
   hasRecoveryKey?: boolean;
+  createdBy?: string | null;
+  lastLoginAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -57,8 +89,24 @@ export interface StoreAccountPublic {
 export interface SalesPerson {
   id: string;
   storeId: StoreId;
+  storeName?: string;
   name: string;
+  phone?: string;
+  email?: string;
   isActive: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorUsername: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  metadata: Record<string, any>;
   createdAt: string;
 }
 

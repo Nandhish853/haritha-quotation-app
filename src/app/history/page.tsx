@@ -6,7 +6,8 @@ import BrandBadge from '@/components/BrandBadge';
 import QuotationStatusBadge from '@/components/QuotationStatusBadge';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import { useCurrentUser } from '@/components/useCurrentUser';
-import { DealershipSettings, HARITHA_STORES, Quotation, StoreId } from '@/lib/types';
+import { useStores } from '@/components/useStores';
+import { DealershipSettings, Quotation, StoreId } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { formatFollowUpDate } from '@/lib/utils/filename';
 import { Search, Eye, FileText, Loader2, FolderOpen, Building2, AlertTriangle } from 'lucide-react';
@@ -14,6 +15,8 @@ import Link from 'next/link';
 
 export default function QuotationHistoryPage() {
   const { user } = useCurrentUser();
+  const isAdminOrSuper = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  const availableStores = useStores(isAdminOrSuper);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,7 +35,7 @@ export default function QuotationHistoryPage() {
     try {
       const params = new URLSearchParams();
       if (q && q.trim()) params.set('q', q.trim());
-      if (user?.role === 'ADMIN' && storeFilter) {
+      if (isAdminOrSuper && storeFilter) {
         if (storeFilter === '__REVIEW__') {
           params.set('needsReview', 'true');
         } else {
@@ -102,7 +105,13 @@ export default function QuotationHistoryPage() {
                 {user && (
                   <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
                     <Building2 className="w-3.5 h-3.5 text-red-600" />
-                    <span>{user.role === 'ADMIN' ? 'Administrator View' : `Store: ${user.storeName}`}</span>
+                    <span>
+                      {user.role === 'SUPER_ADMIN'
+                        ? 'Super Admin View'
+                        : user.role === 'ADMIN'
+                          ? 'Administrator View'
+                          : `Store: ${user.storeName}`}
+                    </span>
                   </span>
                 )}
               </div>
@@ -142,20 +151,22 @@ export default function QuotationHistoryPage() {
               />
             </div>
 
-            {user?.role === 'ADMIN' && (
+            {isAdminOrSuper && (
               <select
                 aria-label="Filter by store"
                 value={storeFilter}
                 onChange={(e) => setStoreFilter(e.target.value)}
                 className="px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
               >
-                <option value="">All Stores</option>
-                {HARITHA_STORES.map((s) => (
+                <option value="">All Accessible Stores</option>
+                {availableStores.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
                 ))}
-                <option value="__REVIEW__">Flagged (Needs Review)</option>
+                {(user?.role === 'SUPER_ADMIN' || user?.storeScope !== 'ASSIGNED') && (
+                  <option value="__REVIEW__">Flagged (Needs Review)</option>
+                )}
               </select>
             )}
 
@@ -246,7 +257,7 @@ export default function QuotationHistoryPage() {
                                 <AlertTriangle className="w-3 h-3" />
                                 <span>Needs Store Review</span>
                               </span>
-                              {user?.role === 'ADMIN' && (
+                              {isAdminOrSuper && (
                                 <select
                                   aria-label={`Assign store for ${q.quotationNumber}`}
                                   defaultValue=""
@@ -259,7 +270,7 @@ export default function QuotationHistoryPage() {
                                   className="block w-full px-1.5 py-0.5 text-[10px] bg-white border border-amber-400 rounded font-semibold"
                                 >
                                   <option value="">Assign Store...</option>
-                                  {HARITHA_STORES.map((s) => (
+                                  {availableStores.map((s) => (
                                     <option key={s.id} value={s.id}>
                                       {s.name}
                                     </option>

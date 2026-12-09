@@ -9,35 +9,43 @@
  */
 import { getAllStoreAccounts, getDb, updateStoreAccountCredentials } from '../src/lib/db';
 
-getDb();
+async function main() {
+  getDb();
 
-const [, , cmd, accountId, newPassword, newUsername] = process.argv;
+  const [, , cmd, accountId, newPassword, newUsername] = process.argv;
 
-if (cmd === 'list') {
-  console.table(
-    getAllStoreAccounts().map((a) => ({
-      id: a.id,
-      username: a.username,
-      role: a.role,
-      storeId: a.storeId,
-      storeName: a.storeName,
-      isActive: a.isActive,
-      updatedAt: a.updatedAt,
-    }))
-  );
-  process.exit(0);
+  if (cmd === 'list') {
+    const accounts = await getAllStoreAccounts();
+    console.table(
+      accounts.map((a) => ({
+        id: a.id,
+        username: a.username,
+        role: a.role,
+        storeId: a.storeId,
+        storeName: a.storeName,
+        isActive: a.isActive,
+        updatedAt: a.updatedAt,
+      }))
+    );
+    process.exit(0);
+  }
+
+  if (cmd === 'reset' && accountId && newPassword) {
+    const updated = await updateStoreAccountCredentials(accountId, {
+      newPassword,
+      newUsername: newUsername || undefined,
+    });
+    console.log('Updated account:', updated);
+    process.exit(0);
+  }
+
+  console.error('Usage:');
+  console.error('  npx -y tsx scripts/manage_credentials.ts list');
+  console.error('  npx -y tsx scripts/manage_credentials.ts reset <accountId> <newPassword> [newUsername]');
+  process.exit(1);
 }
 
-if (cmd === 'reset' && accountId && newPassword) {
-  const updated = updateStoreAccountCredentials(accountId, {
-    newPassword,
-    newUsername: newUsername || undefined,
-  });
-  console.log('Updated account:', updated);
-  process.exit(0);
-}
-
-console.error('Usage:');
-console.error('  npx -y tsx scripts/manage_credentials.ts list');
-console.error('  npx -y tsx scripts/manage_credentials.ts reset <accountId> <newPassword> [newUsername]');
-process.exit(1);
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

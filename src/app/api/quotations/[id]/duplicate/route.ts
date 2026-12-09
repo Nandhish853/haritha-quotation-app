@@ -9,7 +9,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const auth = await requireAuth(req);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const existing = getQuotationById(params.id);
+    const existing = await getQuotationById(params.id);
     if (!existing) {
       return NextResponse.json({ error: 'Quotation not found' }, { status: 404 });
     }
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       );
     }
 
-    const saved = duplicateQuotation(params.id);
+    const saved = await duplicateQuotation(params.id);
     if (!saved) {
       return NextResponse.json({ error: 'Quotation not found' }, { status: 404 });
     }

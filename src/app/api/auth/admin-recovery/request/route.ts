@@ -59,23 +59,11 @@ async function sendRecoveryEmail(email: string, rawToken: string, origin: string
 export async function POST(req: NextRequest) {
   try {
     const clientIp = getClientIp(req);
-    const ipLimit = checkAuthRateLimit(`recovery-req-ip:${clientIp}`, 10, 15 * 60 * 1000);
+    const ipLimit = await checkAuthRateLimit(`recovery-req-ip:${clientIp}`, 10, 15 * 60 * 1000);
     if (!ipLimit.allowed) {
       return NextResponse.json(
         { error: `Too many recovery attempts. Try again in ${ipLimit.retryAfterSeconds} seconds.` },
         { status: 429, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const availability = getAdminRecoveryAvailability();
-    if (!availability.configured) {
-      return NextResponse.json(
-        {
-          error:
-            'Admin recovery is not configured on this server. Configure HARITHA_ADMIN_RECOVERY_EMAIL and HARITHA_ADMIN_RECOVERY_KEY (or set Recovery Email & Key inside Admin Settings).',
-          notConfigured: true,
-        },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -86,6 +74,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Forbidden: Arbitrary account identifiers or roles are not allowed in recovery.' },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const portal: 'ADMIN' | 'SUPER_ADMIN' = body?.portal === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
+
+    const availability = await getAdminRecoveryAvailability(portal);
+    if (!availability.configured) {
+      return NextResponse.json(
+        {
+          error:
+            portal === 'SUPER_ADMIN'
+              ? 'Super Admin recovery is not configured on this server. Set HARITHA_SUPER_ADMIN_RECOVERY_EMAIL and HARITHA_SUPER_ADMIN_RECOVERY_KEY (or configure Recovery Email & Key inside Super Admin Settings).'
+              : 'Admin recovery is not configured on this server. Configure HARITHA_ADMIN_RECOVERY_EMAIL and HARITHA_ADMIN_RECOVERY_KEY (or set Recovery Email & Key inside Admin Settings).',
+          notConfigured: true,
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -105,7 +109,7 @@ export async function POST(req: NextRequest) {
     }
 
     const identityRateKey = `recovery-req-id:${recoveryIdentity.toLowerCase()}`;
-    const idLimit = checkAuthRateLimit(identityRateKey, 5, 15 * 60 * 1000);
+    const idLimit = await checkAuthRateLimit(identityRateKey, 5, 15 * 60 * 1000);
     if (!idLimit.allowed) {
       return NextResponse.json(
         { error: `Too many recovery attempts. Try again in ${idLimit.retryAfterSeconds} seconds.` },
@@ -113,12 +117,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = issueAdminRecoveryToken({ recoveryIdentity, recoverySecret });
+    const result = await issueAdminRecoveryToken({ recoveryIdentity, recoverySecret, targetRole: portal });
 
     if (result.verified && result.mode === 'EMAIL' && result.rawToken && result.recoveryEmail) {
       const origin = req.nextUrl.origin;
       await sendRecoveryEmail(result.recoveryEmail, result.rawToken, origin);
-      clearAuthRateLimit(identityRateKey);
+      await clearAuthRateLimit(identityRateKey);
       return NextResponse.json(
         {
           success: true,
@@ -130,7 +134,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (result.verified && result.mode === 'RECOVERY_KEY' && result.rawToken) {
-      clearAuthRateLimit(identityRateKey);
+      await clearAuthRateLimit(identityRateKey);
       return NextResponse.json(
         {
           success: true,

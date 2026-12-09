@@ -13,16 +13,21 @@ export async function GET(req: NextRequest) {
     const auth = await requireAdmin(req);
     if (auth.errorResponse) return auth.errorResponse;
 
-    const account = getStoreAccountById(auth.user.id);
+    const account = await getStoreAccountById(auth.user.id);
     if (!account) {
       return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
     }
 
+    const isSuper = auth.user.role === 'SUPER_ADMIN';
     return NextResponse.json({
       recoveryEmail: account.recoveryEmail || '',
       hasRecoveryKey: !!account.hasRecoveryKey,
-      envRecoveryEmailConfigured: !!process.env.HARITHA_ADMIN_RECOVERY_EMAIL?.trim(),
-      envRecoveryKeyConfigured: !!process.env.HARITHA_ADMIN_RECOVERY_KEY?.trim(),
+      envRecoveryEmailConfigured: isSuper
+        ? !!process.env.HARITHA_SUPER_ADMIN_RECOVERY_EMAIL?.trim()
+        : !!process.env.HARITHA_ADMIN_RECOVERY_EMAIL?.trim(),
+      envRecoveryKeyConfigured: isSuper
+        ? !!process.env.HARITHA_SUPER_ADMIN_RECOVERY_KEY?.trim()
+        : !!process.env.HARITHA_ADMIN_RECOVERY_KEY?.trim(),
       emailDeliveryConfigured: !!(
         process.env.RESEND_API_KEY?.trim() || process.env.HARITHA_RECOVERY_WEBHOOK_URL?.trim()
       ),
@@ -50,7 +55,7 @@ export async function POST(req: NextRequest) {
     const recoveryEmail = typeof body?.recoveryEmail === 'string' ? body.recoveryEmail.trim() : '';
     const recoveryKey = typeof body?.recoveryKey === 'string' ? body.recoveryKey : undefined;
 
-    const updated = updateOwnAdminRecoveryConfig(auth.user.id, {
+    const updated = await updateOwnAdminRecoveryConfig(auth.user.id, {
       currentPassword,
       recoveryEmail,
       recoveryKey,

@@ -14,8 +14,8 @@ import { randomUUID } from 'crypto';
 async function runRegressionTests() {
   console.log('=== QUOTATION ITEM ID & 3-PRODUCT SAVE REGRESSION TESTS ===\n');
 
-  const settings = getSettings();
-  const existingCountBefore = getAllQuotations().length;
+  const settings = await getSettings();
+  const existingCountBefore = (await getAllQuotations()).length;
   console.log(`Existing quotations in history before test: ${existingCountBefore}`);
 
   // ------------------------------------------------------------------
@@ -90,7 +90,7 @@ async function runRegressionTests() {
 
   const q1: Quotation = {
     id: randomUUID(),
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     date: '07/12/2026',
     store: 'Whitefield',
     salesPersonName: 'Nandish',
@@ -135,8 +135,8 @@ async function runRegressionTests() {
     status: 'GENERATED',
   };
 
-  createQuotation(q1);
-  const fetched1 = getQuotationById(q1.id);
+  await createQuotation(q1);
+  const fetched1 = await getQuotationById(q1.id);
   if (!fetched1 || fetched1.items.length !== 3) {
     throw new Error(`Expected 3 saved items, got ${fetched1?.items.length}`);
   }
@@ -154,11 +154,11 @@ async function runRegressionTests() {
   const q2: Quotation = {
     ...q1,
     id: randomUUID(),
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     items: items3.map((it) => ({ ...it, id: ids1[0] })), // Reuse exact existing DB item ID!
   };
-  createQuotation(q2);
-  const fetched2 = getQuotationById(q2.id);
+  await createQuotation(q2);
+  const fetched2 = await getQuotationById(q2.id);
   if (!fetched2 || fetched2.items.length !== 3) {
     throw new Error('Failed to save second quotation without ID conflict');
   }
@@ -180,15 +180,15 @@ async function runRegressionTests() {
   const q3: Quotation = {
     ...q1,
     id: randomUUID(),
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     items: dupItems,
     totalQty: dupTotals.totalQty,
     totalMrp: dupTotals.totalMrp,
     totalDiscount: dupTotals.totalDiscount,
     grandTotal: dupTotals.grandTotal,
   };
-  createQuotation(q3);
-  const fetched3 = getQuotationById(q3.id);
+  await createQuotation(q3);
+  const fetched3 = await getQuotationById(q3.id);
   if (!fetched3 || fetched3.items.length !== 2 || new Set(fetched3.items.map((i) => i.id)).size !== 2) {
     throw new Error('Same product twice failed to save with distinct item IDs');
   }
@@ -197,7 +197,7 @@ async function runRegressionTests() {
   // ------------------------------------------------------------------
   // 4. Verify existing quotation history preserved
   // ------------------------------------------------------------------
-  const existingCountAfter = getAllQuotations().length;
+  const existingCountAfter = (await getAllQuotations()).length;
   if (existingCountAfter !== existingCountBefore + 3) {
     throw new Error(`Expected ${existingCountBefore + 3} quotations in history, got ${existingCountAfter}`);
   }

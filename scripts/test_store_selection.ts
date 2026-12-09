@@ -28,7 +28,7 @@ function createSampleItem(): QuotationItem {
 async function runStoreTests() {
   console.log('=== HARITHA ENTERPRISES — STORE SELECTION & HEADER VALIDATION ===\n');
 
-  const settings = getSettings();
+  const settings = await getSettings();
 
   // -------------------------------------------------------------
   // TEST 1: Whitefield Store PDF Verification
@@ -36,7 +36,7 @@ async function runStoreTests() {
   console.log('--- TEST 1: Whitefield Store Quotation & PDF ---');
   const quoteWhitefield: Quotation = {
     id: `store-wf-${Date.now()}`,
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     date: '23/08/2026',
     store: 'Whitefield',
     customer: {
@@ -75,7 +75,7 @@ async function runStoreTests() {
     status: 'GENERATED',
   };
 
-  createQuotation(quoteWhitefield);
+  await createQuotation(quoteWhitefield);
   const htmlWF = await generateQuotationHtml(quoteWhitefield);
   if (!htmlWF.includes('HARITHA ENTERPRISES')) throw new Error('TEST 1 Failed: Missing HARITHA ENTERPRISES');
   if (!htmlWF.includes('Whitefield')) throw new Error('TEST 1 Failed: Missing Whitefield store in HTML');
@@ -89,7 +89,7 @@ async function runStoreTests() {
   const quoteBattarahalli: Quotation = {
     ...quoteWhitefield,
     id: `store-bt-${Date.now()}`,
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     store: 'Battarahalli',
     customer: {
       ...quoteWhitefield.customer,
@@ -98,7 +98,7 @@ async function runStoreTests() {
     items: [createSampleItem()],
   };
 
-  createQuotation(quoteBattarahalli);
+  await createQuotation(quoteBattarahalli);
   const htmlBT = await generateQuotationHtml(quoteBattarahalli);
   if (!htmlBT.includes('HARITHA ENTERPRISES')) throw new Error('TEST 2 Failed: Missing HARITHA ENTERPRISES');
   if (!htmlBT.toUpperCase().includes('BATTARAHALLI')) throw new Error('TEST 2 Failed: Missing Battarahalli store in HTML');
@@ -111,7 +111,7 @@ async function runStoreTests() {
   const quoteBasavanagudi: Quotation = {
     ...quoteWhitefield,
     id: `store-bg-${Date.now()}`,
-    quotationNumber: getNextQuotationNumber(),
+    quotationNumber: await getNextQuotationNumber(),
     store: 'Basavanagudi',
     customer: {
       ...quoteWhitefield.customer,
@@ -120,7 +120,7 @@ async function runStoreTests() {
     items: [createSampleItem()],
   };
 
-  createQuotation(quoteBasavanagudi);
+  await createQuotation(quoteBasavanagudi);
   const htmlBG = await generateQuotationHtml(quoteBasavanagudi);
   if (!htmlBG.includes('HARITHA ENTERPRISES')) throw new Error('TEST 3 Failed: Missing HARITHA ENTERPRISES');
   if (!htmlBG.toUpperCase().includes('BASAVANAGUDI')) throw new Error('TEST 3 Failed: Missing Basavanagudi store in HTML');
@@ -130,20 +130,20 @@ async function runStoreTests() {
   // TEST 4: Database Persistence & History Search
   // -------------------------------------------------------------
   console.log('--- TEST 4: Database Persistence & Store Query ---');
-  const fetchedWF = getQuotationById(quoteWhitefield.id);
+  const fetchedWF = await getQuotationById(quoteWhitefield.id);
   if (!fetchedWF || fetchedWF.store !== 'Whitefield') {
     throw new Error(`TEST 4 Failed: Expected Whitefield, got ${fetchedWF?.store}`);
   }
-  const fetchedBT = getQuotationById(quoteBattarahalli.id);
+  const fetchedBT = await getQuotationById(quoteBattarahalli.id);
   if (!fetchedBT || fetchedBT.store !== 'Battarahalli') {
     throw new Error(`TEST 4 Failed: Expected Battarahalli, got ${fetchedBT?.store}`);
   }
-  const fetchedBG = getQuotationById(quoteBasavanagudi.id);
+  const fetchedBG = await getQuotationById(quoteBasavanagudi.id);
   if (!fetchedBG || fetchedBG.store !== 'Basavanagudi') {
     throw new Error(`TEST 4 Failed: Expected Basavanagudi, got ${fetchedBG?.store}`);
   }
 
-  const allFilteredWF = getAllQuotations('Whitefield');
+  const allFilteredWF = await getAllQuotations('Whitefield');
   if (!allFilteredWF.some(q => q.id === quoteWhitefield.id)) {
     throw new Error('TEST 4 Failed: History search by store name failed');
   }
@@ -153,7 +153,7 @@ async function runStoreTests() {
   // TEST 5: Duplication and Store Independence
   // -------------------------------------------------------------
   console.log('--- TEST 5: Duplication & Independent Store Change ---');
-  const duplicated = duplicateQuotation(quoteWhitefield.id);
+  const duplicated = await duplicateQuotation(quoteWhitefield.id);
   if (!duplicated || duplicated.store !== 'Whitefield') {
     throw new Error('TEST 5 Failed: Duplicated quotation did not retain original store');
   }

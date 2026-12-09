@@ -110,6 +110,9 @@ export async function verifySessionToken(token?: string | null): Promise<AuthUse
     if (Date.now() > payload.exp) {
       return null;
     }
+    if (payload.role !== 'STORE' && payload.role !== 'ADMIN' && payload.role !== 'SUPER_ADMIN') {
+      return null;
+    }
     if (payload.role === 'STORE' && !payload.storeId) {
       return null;
     }

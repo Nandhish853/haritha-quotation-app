@@ -5,7 +5,8 @@ import Navigation from '@/components/Navigation';
 import PdfPreviewModal from '@/components/PdfPreviewModal';
 import QuotationStatusBadge from '@/components/QuotationStatusBadge';
 import { useCurrentUser } from '@/components/useCurrentUser';
-import { DealershipSettings, HARITHA_STORES, Quotation, QuotationStatus } from '@/lib/types';
+import { useStores } from '@/components/useStores';
+import { DealershipSettings, Quotation, QuotationStatus } from '@/lib/types';
 import { formatINR } from '@/lib/utils/currency';
 import { buildQuotationPdfFilename, formatFollowUpDate } from '@/lib/utils/filename';
 import {
@@ -40,6 +41,8 @@ interface SalesPersonFolder {
 
 export default function SalesPersonHistoryPage() {
   const { user } = useCurrentUser();
+  const isAdminOrSuper = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  const availableStores = useStores(isAdminOrSuper);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [settings, setSettings] = useState<DealershipSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,7 +62,7 @@ export default function SalesPersonHistoryPage() {
     if (!silent) setLoading(true);
     try {
       const qUrl =
-        user?.role === 'ADMIN' && storeFilter
+        isAdminOrSuper && storeFilter
           ? `/api/quotations?storeId=${encodeURIComponent(storeFilter)}`
           : '/api/quotations';
       const [qRes, sRes] = await Promise.all([
@@ -244,7 +247,13 @@ export default function SalesPersonHistoryPage() {
                 {user && (
                   <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
                     <Building2 className="w-3.5 h-3.5 text-red-600" />
-                    <span>{user.role === 'ADMIN' ? 'Administrator View' : `Store: ${user.storeName}`}</span>
+                    <span>
+                      {user.role === 'SUPER_ADMIN'
+                        ? 'Super Admin View'
+                        : user.role === 'ADMIN'
+                          ? 'Administrator View'
+                          : `Store: ${user.storeName}`}
+                    </span>
                   </span>
                 )}
               </div>
@@ -253,7 +262,7 @@ export default function SalesPersonHistoryPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-              {user?.role === 'ADMIN' && (
+              {isAdminOrSuper && (
                 <select
                   aria-label="Filter sales history by store"
                   value={storeFilter}
@@ -263,8 +272,8 @@ export default function SalesPersonHistoryPage() {
                   }}
                   className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-800"
                 >
-                  <option value="">All Stores</option>
-                  {HARITHA_STORES.map((s) => (
+                  <option value="">All Accessible Stores</option>
+                  {availableStores.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
